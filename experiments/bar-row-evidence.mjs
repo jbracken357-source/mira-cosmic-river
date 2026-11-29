@@ -5,6 +5,9 @@
 //   node experiments/bar-row-evidence.mjs contrast <checkout> <out-dir>
 //   node experiments/bar-row-evidence.mjs panel <base-dist> <head-dist> <out-dir>
 //   node experiments/bar-row-evidence.mjs wide <base-dist> <head-dist> <out-dir>
+//   node experiments/bar-row-evidence.mjs labels <base-dist> <head-dist> <out-dir>
+//   node experiments/bar-row-evidence.mjs shots <base-checkout> <head-checkout> <out-dir> states
+//   node experiments/bar-row-evidence.mjs contrast <checkout> <out-dir> [phase]
 //
 // `layout` serves both production builds and measures the bar at 320, 360, 375 and
 // 390 wide, in both languages, with the camera off the main view: once as the page
@@ -32,6 +35,14 @@
 // `wide` measures the wide bar on both production builds, 660 to 1440 in steps
 // of 20, both languages, the four labels, camera off the main view. It prints
 // the cells where the two builds differ, then reads those again on fresh pages.
+//
+// `labels` (#151) measures the compact bar with the ambient toggle in each of its
+// three states that are not the resting one, on both production builds, at the
+// four widths and in both languages, with the camera off the main view. Each
+// state is reached the way a viewer reaches it.
+//
+// `shots ... states` and `contrast ... <phase>` take the frozen view with the
+// toggle in `pending-gesture`, `enabling` or `failed`.
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -113,6 +124,56 @@ async function chooseLanguage(page, language) {
   }
 }
 
+// English with no pointerdown and no keydown: either ends the waiting state. The
+// panel hands its focus back to 「更多」 on the way out, and that focus draws the
+// ring a touch would not, so the focus is let go.
+async function chooseLanguageByScript(page) {
+  const click = (testId) =>
+    page.evaluate((id) => document.querySelector(`[data-testid="${id}"]`)?.click(), testId);
+  const tucked = (await page.getByTestId('more-toggle').count()) > 0;
+  if (tucked) await click('more-toggle');
+  await click('language-toggle');
+  if (tucked) await click('more-toggle');
+  await page.getByTestId('more-panel').waitFor({ state: 'detached' });
+  await page.evaluate(() => document.activeElement?.blur());
+}
+
+// The ambient toggle's start of a page in each of its three states that are not
+// the resting one. A remembered preference waits for a gesture. A resume that
+// never settles keeps the sound starting. A refused one fails it.
+function AMBIENT_PHASE_INIT(phase) {
+  if (phase === 'pending-gesture') localStorage.setItem('mira:ambient-sound', '1');
+  if (phase === 'enabling' || phase === 'failed') {
+    AudioContext.prototype.resume = function () {
+      return phase === 'enabling'
+        ? new Promise(() => undefined)
+        : Promise.reject(new DOMException('denied', 'NotAllowedError'));
+    };
+  }
+}
+const AWAY_PHASES = ['pending-gesture', 'enabling', 'failed'];
+
+const inPhase = (page, phase) =>
+  page.locator(`[data-testid="ambient-toggle"][data-ambient-phase="${phase}"]`).waitFor({ timeout: 5000 });
+
+// The toggle in that state, with the camera off the main view. A wheel is no
+// gesture, so it takes the camera away and leaves the waiting state standing.
+async function putToggleIn(page, phase, language) {
+  if (phase === 'pending-gesture') {
+    if (language === 'en') await chooseLanguageByScript(page);
+  } else {
+    await chooseLanguage(page, language);
+    await page.getByTestId('ambient-toggle').click();
+  }
+  await inPhase(page, phase);
+  const canvas = await page.locator('canvas').boundingBox();
+  await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+  await page.mouse.wheel(0, 120);
+  await page.getByTestId('return-to-view').waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(1200);
+  await inPhase(page, phase);
+}
+
 // One drag carries the camera off the main view, so the bar is at its fullest.
 async function dragScene(page) {
   const box = await page.locator('canvas').boundingBox();
@@ -161,18 +222,27 @@ async function swapLabel(page, label) {
   return readBar(page);
 }
 
-async function openAway(browser, base, frame, language, init) {
+async function openPage(browser, base, frame, init, arg) {
   const context = await browser.newContext({ viewport: frame, deviceScaleFactor: 1 });
   await context.addInitScript(() => localStorage.setItem('mira:seen-opening', '1'));
-  if (init) await context.addInitScript(init);
+  if (init) await context.addInitScript(init, arg);
   const page = await context.newPage();
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.getByTestId('explore-ui').waitFor({ timeout: 60_000 });
   await page.waitForTimeout(1500);
-  await chooseLanguage(page, language);
+  return { context, page };
+}
+
+async function carryAway(page) {
   await dragScene(page);
   await page.getByTestId('return-to-view').waitFor({ timeout: 15_000 });
   await page.waitForTimeout(1200);
+}
+
+async function openAway(browser, base, frame, language, init) {
+  const { context, page } = await openPage(browser, base, frame, init);
+  await chooseLanguage(page, language);
+  await carryAway(page);
   return { context, page };
 }
 
@@ -223,6 +293,12 @@ const VIEWS = [
   // 820 is the iPad Air across. The long label is swapped in.
   { name: 'tablet820-near-en-tap', frame: { width: 820, height: 1180 }, language: 'en', label: LABELS.en[1] },
 ];
+const STATE_VIEWS = AWAY_PHASES.map((state) => ({
+  name: `portrait320-near-en-${state}`,
+  frame: { width: 320, height: 568 },
+  language: 'en',
+  state,
+}));
 
 // What a view needs after the drag: a label state, or the save panel opened.
 async function viewStep(view, page) {
@@ -235,12 +311,20 @@ async function viewStep(view, page) {
   }
 }
 
-// The frozen near view on a dev server, with 今晚的 Mira in the bar. With
-// `bare`, the labels are not painted: what shows through them.
+// The frozen near view on a dev server, with 今晚的 Mira in the bar. A view with
+// a `state` has the ambient toggle in that state. With `bare`, the labels are
+// not painted: what shows through them.
 async function frozenShot(browser, baseUrl, view, harness, bare = false) {
   const context = await browser.newContext({ viewport: view.frame, deviceScaleFactor: 1 });
   const page = await context.newPage();
-  await page.addInitScript(harness.baselineInitScript);
+  // The baseline clears storage, so the state's own start comes after it, in one script.
+  if (view.state) {
+    await page.addInitScript({
+      content: `(${harness.baselineInitScript.toString()})();\n(${AMBIENT_PHASE_INIT.toString()})(${JSON.stringify(view.state)});`,
+    });
+  } else {
+    await page.addInitScript(harness.baselineInitScript);
+  }
   await page.goto(`${baseUrl}/?capture=1&epoch=${encodeURIComponent(EPOCH)}&cam=near`, { waitUntil: 'networkidle' });
   await harness.waitForExploreReady(page);
   await page.addStyleTag({ content: FREEZE_CSS });
@@ -248,10 +332,14 @@ async function frozenShot(browser, baseUrl, view, harness, bare = false) {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await harness.waitForOverlaySettle(page);
   await page.waitForTimeout(1200);
-  await chooseLanguage(page, view.language);
-  await dragScene(page);
-  await page.waitForTimeout(1200);
-  await viewStep(view, page);
+  if (view.state) {
+    await putToggleIn(page, view.state, view.language);
+  } else {
+    await chooseLanguage(page, view.language);
+    await dragScene(page);
+    await page.waitForTimeout(1200);
+    await viewStep(view, page);
+  }
   const bar = await readBar(page);
   let hidden;
   if (bare) {
@@ -264,15 +352,16 @@ async function frozenShot(browser, baseUrl, view, harness, bare = false) {
   return { buffer, bar };
 }
 
-async function shots(baseDir, headDir, out) {
+async function shots(baseDir, headDir, out, set = '') {
   const harness = await import('./baseline-harness.mjs');
+  const views = set === 'states' ? STATE_VIEWS : VIEWS;
   const bars = {};
   for (const [build, dir] of [['base', baseDir], ['head', headDir]]) {
     const { child, baseUrl } = await startVite(dir, await harness.freePort());
     const browser = await chromium.launch({ headless: true });
     try {
       bars[build] = {};
-      for (const view of VIEWS) {
+      for (const view of views) {
         const shot = await frozenShot(browser, baseUrl, view, harness);
         bars[build][view.name] = shot.bar;
         await mkdir(path.join(out, build), { recursive: true });
@@ -285,13 +374,14 @@ async function shots(baseDir, headDir, out) {
   }
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const view of VIEWS) {
+    for (const view of views) {
       const a = await readFile(path.join(out, 'base', `${view.name}.png`));
       const b = await readFile(path.join(out, 'head', `${view.name}.png`));
       console.log(`${view.name}: base vs head ${JSON.stringify(await harness.pixelDiffPngs(browser, a, b))}`);
       for (const build of ['base', 'head']) {
-        const { rows, barHeight, wordmark, groupWidth } = bars[build][view.name];
-        console.log(`  ${build.padEnd(4)} rows=${rows} bar=${barHeight}px wordmark=${wordmark ? 'shown' : 'yielded'} group=${groupWidth}`);
+        const { rows, barHeight, wordmark, groupWidth, toggleLabel } = bars[build][view.name];
+        const label = toggleLabel && view.state ? ` label=${JSON.stringify(toggleLabel)}` : '';
+        console.log(`  ${build.padEnd(4)} rows=${rows} bar=${barHeight}px wordmark=${wordmark ? 'shown' : 'yielded'} group=${groupWidth}${label}`);
       }
     }
   } finally {
@@ -301,16 +391,17 @@ async function shots(baseDir, headDir, out) {
 
 // --------------------------------------------------------------- contrast ----
 
-async function contrast(checkout, out) {
+async function contrast(checkout, out, phase = '') {
   const harness = await import('./baseline-harness.mjs');
-  const view = VIEWS[0];
+  const view = phase ? STATE_VIEWS.find((candidate) => candidate.state === phase) : VIEWS[0];
+  if (!view) throw new Error(`unknown phase ${phase}`);
   const { child, baseUrl } = await startVite(checkout, await harness.freePort());
   const browser = await chromium.launch({ headless: true });
   try {
     const withLabels = await frozenShot(browser, baseUrl, view, harness);
     const bare = await frozenShot(browser, baseUrl, view, harness, true);
     await mkdir(out, { recursive: true });
-    await writeFile(path.join(out, 'portrait320-near-en.png'), withLabels.buffer);
+    await writeFile(path.join(out, `${view.name}.png`), withLabels.buffer);
     const helper = await browser.newPage();
     const result = await helper.evaluate(async ([a64, b64, boxes]) => {
       const load = (data) => new Promise((resolve, reject) => {
@@ -364,7 +455,7 @@ async function contrast(checkout, out) {
       return result;
     }, [withLabels.buffer.toString('base64'), bare.buffer.toString('base64'), withLabels.bar.boxes]);
     const { rows, barHeight, wordmark, groupWidth } = withLabels.bar;
-    console.log(`bar rows=${rows} height=${barHeight}px wordmark=${wordmark ? 'shown' : 'yielded'} group=${groupWidth}`);
+    console.log(`bar rows=${rows} height=${barHeight}px wordmark=${wordmark ? 'shown' : 'yielded'} group=${groupWidth} label=${JSON.stringify(withLabels.bar.toggleLabel)}`);
     await writeFile(path.join(out, 'contrast.json'), JSON.stringify({ bar: withLabels.bar, labels: result }, null, 2));
     for (const [id, r] of Object.entries(result)) {
       console.log(`${id.padEnd(16)} box ${r.box.join(',')}  median ${r.median.toFixed(2)}:1  below 4.5:1 ${(r.belowAA * 100).toFixed(1)}%  (${r.glyphPixels} px)`);
@@ -509,16 +600,58 @@ async function wide(baseDist, headDist, out) {
   await writeFile(path.join(out, 'wide.json'), JSON.stringify(rows, null, 2));
 }
 
+// ----------------------------------------------------------------- labels ----
+
+// The compact bar with the ambient toggle in each of its three states that are
+// not the resting one, with the camera off the main view.
+async function labels(baseDist, headDist, out) {
+  await mkdir(out, { recursive: true });
+  const servers = { base: await serve(baseDist, 43401), head: await serve(headDist, 43402) };
+  const browser = await chromium.launch({ headless: true });
+  const rows = [];
+  try {
+    for (const [build, server] of Object.entries(servers)) {
+      for (const frame of FRAMES) {
+        for (const language of ['zh-CN', 'en']) {
+          for (const state of AWAY_PHASES) {
+            const { context, page } = await openPage(browser, server.base, frame, AMBIENT_PHASE_INIT, state);
+            await putToggleIn(page, state, language);
+            rows.push({ build, width: frame.width, language, state, ...await readBar(page) });
+            await context.close();
+          }
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+    for (const server of Object.values(servers)) server.child.kill();
+  }
+  await writeFile(path.join(out, 'labels.json'), JSON.stringify(rows, null, 2));
+  for (const row of rows) {
+    printRow(row);
+    console.log(`       label ${JSON.stringify(row.toggleLabel)} toggle ${row.boxes['ambient-toggle'].w}px`);
+  }
+  for (const build of ['base', 'head']) {
+    const cells = rows.filter((row) => row.build === build);
+    const notOne = cells.filter((row) => row.rows !== 1 || row.barHeight !== 76);
+    console.log(`${build}: ${cells.length} cells with the camera away, ${notOne.length} not on one row of 76 px${notOne.length ? `: ${notOne.map((row) => `${row.width} ${row.language} [${row.state}]`).join(', ')}` : ''}`);
+  }
+}
+
+const USAGE = 'usage: bar-row-evidence.mjs layout <base-dist> <head-dist> <out-dir> | shots <base-checkout> <head-checkout> <out-dir> [states] | contrast <checkout> <out-dir> [phase] | panel <base-dist> <head-dist> <out-dir> | wide <base-dist> <head-dist> <out-dir> | labels <base-dist> <head-dist> <out-dir>';
+
 if (mode === 'layout' && args.length === 3) {
   await layout(...args);
-} else if (mode === 'shots' && args.length === 3) {
+} else if (mode === 'shots' && (args.length === 3 || (args.length === 4 && args[3] === 'states'))) {
   await shots(...args);
-} else if (mode === 'contrast' && args.length === 2) {
+} else if (mode === 'contrast' && (args.length === 2 || args.length === 3)) {
   await contrast(...args);
 } else if (mode === 'panel' && args.length === 3) {
   await panel(...args);
 } else if (mode === 'wide' && args.length === 3) {
   await wide(...args);
+} else if (mode === 'labels' && args.length === 3) {
+  await labels(...args);
 } else {
-  throw new Error('usage: bar-row-evidence.mjs layout <base-dist> <head-dist> <out-dir> | shots <base-checkout> <head-checkout> <out-dir> | contrast <checkout> <out-dir> | panel <base-dist> <head-dist> <out-dir> | wide <base-dist> <head-dist> <out-dir>');
+  throw new Error(USAGE);
 }

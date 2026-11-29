@@ -1,0 +1,5 @@
+bar rows=1 height=76px wordmark=yielded group=272.3 label="Tap for sound"
+return-to-view   box 35,16,51,44  median 6.26:1  below 4.5:1 0.0%  (210 px)
+tonight-save     box 93,16,73,44  median 6.26:1  below 4.5:1 0.0%  (320 px)
+ambient-toggle   box 173,16,83,44  median 5.47:1  below 4.5:1 0.0%  (318 px)
+more-toggle      box 264,16,44,44  median 5.70:1  below 4.5:1 0.0%  (125 px)

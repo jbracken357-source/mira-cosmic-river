@@ -1,0 +1,5 @@
+bar rows=1 height=76px wordmark=yielded group=262.2 label="Tap to retry"
+return-to-view   box 45,16,51,44  median 6.26:1  below 4.5:1 0.0%  (210 px)
+tonight-save     box 103,16,73,44  median 6.26:1  below 4.5:1 0.0%  (320 px)
+ambient-toggle   box 183,16,73,44  median 5.49:1  below 4.5:1 0.0%  (265 px)
+more-toggle      box 264,16,44,44  median 5.70:1  below 4.5:1 0.0%  (125 px)

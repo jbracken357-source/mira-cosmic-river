@@ -1,23 +1,20 @@
 import { useBinaryStar, useAmbientSound } from '../../hooks';
 import { TRANSLATIONS } from '../../constants/translations';
+import { ambientLabel } from '../../lib/ambientPreference';
 
 // 环境音 toggle (#22): a quiet header button, present in the explore header and
 // during the full cinematic. The label is the honest state — off, playing
 // (pressed), waiting for a gesture (点按开启), or failed with retry — never a
 // playing claim that is not real. `compact` (#111) is the phone-portrait bar's
 // one-row voice: compact-label, the row's shared language-split size (#113 —
-// zh 12px, en keeps the 10px the 320px margin was tuned to).
+// zh 12px, en keeps the 10px the 320px margin was tuned to), and in English a
+// few words for each state (#151).
 export default function AmbientToggle({ compact = false }: { compact?: boolean }) {
   const language = useBinaryStar((state) => state.language);
   const phase = useAmbientSound((state) => state.phase);
   const toggle = useAmbientSound((state) => state.toggle);
-  const t = TRANSLATIONS[language];
 
-  const label =
-    phase === 'pending-gesture' ? t.ambientTapToStart
-      : phase === 'enabling' ? t.ambientStarting
-        : phase === 'failed' ? t.ambientRetry
-          : t.ambientSound;
+  const label = ambientLabel(phase, TRANSLATIONS[language], compact);
 
   return (
     <button

@@ -60,6 +60,18 @@ export async function manipulateScene(page: Page) {
   await page.mouse.wheel(0, 120);
 }
 
+// The ambient sound's start, held or refused: `resume` never settles, or rejects
+// as a browser that refuses autoplay does.
+export async function stubAmbientResume(page: Page, phase: 'enabling' | 'failed') {
+  await page.addInitScript((phase) => {
+    AudioContext.prototype.resume = function () {
+      return phase === 'enabling'
+        ? new Promise<void>(() => undefined)
+        : Promise.reject(new DOMException('denied', 'NotAllowedError'));
+    };
+  }, phase);
+}
+
 export const PORTRAIT_FRAME = { width: 390, height: 844 };
 export const SE_FRAME = { width: 320, height: 568 };
 

@@ -1,0 +1,5 @@
+bar rows=1 height=76px wordmark=yielded group=252.3 label="Starting…"
+return-to-view   box 55,16,51,44  median 6.26:1  below 4.5:1 0.0%  (212 px)
+tonight-save     box 113,16,73,44  median 6.26:1  below 4.5:1 0.0%  (318 px)
+ambient-toggle   box 193,16,63,44  median 5.46:1  below 4.5:1 0.0%  (245 px)
+more-toggle      box 264,16,44,44  median 5.70:1  below 4.5:1 0.0%  (125 px)

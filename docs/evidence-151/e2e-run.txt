@@ -1,0 +1,39 @@
+The new e2e tests of this change, run on this machine. Playwright 1.59.1, headless Chromium, software rendering.
+
+== At the head
+npx playwright test --project=chromium tests/e2e/more-menu.spec.ts tests/e2e/ambient-sound.spec.ts tests/e2e/top-bar.spec.ts tests/e2e/interface.spec.ts tests/e2e/text-floor.spec.ts tests/e2e/sentence-case.spec.ts
+
+The six new tests in that run:
+  [chromium] › tests\e2e\ambient-sound.spec.ts:247:5 › Ambient sound › the wide bar keeps the full English label while the sound is waiting for a tap
+  [chromium] › tests\e2e\ambient-sound.spec.ts:247:5 › Ambient sound › the wide bar keeps the full English label while the sound is starting
+  [chromium] › tests\e2e\ambient-sound.spec.ts:247:5 › Ambient sound › the wide bar keeps the full English label while the sound is failed
+  [chromium] › tests\e2e\more-menu.spec.ts:270:5 › 手机顶栏一行排下 (#111) › 320×568 keeps one row while the ambient sound is waiting for a tap (en)
+  [chromium] › tests\e2e\more-menu.spec.ts:270:5 › 手机顶栏一行排下 (#111) › 320×568 keeps one row while the ambient sound is starting (en)
+  [chromium] › tests\e2e\more-menu.spec.ts:270:5 › 手机顶栏一行排下 (#111) › 320×568 keeps one row while the ambient sound is failed (en)
+  5 skipped
+  83 passed (4.8m)
+
+== With the source before the change
+For this run src/ was checked out from master 4ce4534. The tests were those of this branch.
+npx playwright test --project=chromium tests/e2e/more-menu.spec.ts -g "ambient sound"
+
+  Error: expect(locator).toContainText(expected) failed
+  Expected substring: "Tap for sound"
+  Received string:    "Tap to start ambient sound"
+  test-results\more-menu-手机顶栏一行排下-111-320-d283e-nd-is-waiting-for-a-tap-en--chromium\test-failed-1.png
+  Error Context: test-results\more-menu-手机顶栏一行排下-111-320-d283e-nd-is-waiting-for-a-tap-en--chromium\error-context.md
+  Error: expect(locator).toContainText(expected) failed
+  Expected substring: "Starting…"
+  Received string:    "Starting ambient sound…"
+  test-results\more-menu-手机顶栏一行排下-111-320-daca1-bient-sound-is-starting-en--chromium\test-failed-1.png
+  Error Context: test-results\more-menu-手机顶栏一行排下-111-320-daca1-bient-sound-is-starting-en--chromium\error-context.md
+  [3/3] [chromium] › tests\e2e\more-menu.spec.ts:270:5 › 手机顶栏一行排下 (#111) › 320×568 keeps one row while the ambient sound is failed (en)
+  3) [chromium] › tests\e2e\more-menu.spec.ts:270:5 › 手机顶栏一行排下 (#111) › 320×568 keeps one row while the ambient sound is failed (en)
+  Error: expect(locator).toContainText(expected) failed
+  Expected substring: "Tap to retry"
+  Received string:    "Retry ambient sound"
+  9 × locator resolved to <button aria-pressed="false" data-ambient-toggle="true" data-ambient-phase="failed" data-testid="ambient-toggle" class="pointer-events-auto min-h-11 min-w-11 inline-flex items-center justify-center gap-2 font-extralight transition-colors compact-label whisper-btn">…</button>
+  test-results\more-menu-手机顶栏一行排下-111-320-2afec-ambient-sound-is-failed-en--chromium\test-failed-1.png
+  Error Context: test-results\more-menu-手机顶栏一行排下-111-320-2afec-ambient-sound-is-failed-en--chromium\error-context.md
+  3 failed
+  [chromium] › tests\e2e\more-menu.spec.ts:270:5 › 手机顶栏一行排下 (#111) › 320×568 keeps one row while the ambient sound is failed (en)

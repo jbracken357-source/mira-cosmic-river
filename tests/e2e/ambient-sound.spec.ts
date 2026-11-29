@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { stubAmbientResume } from './helpers';
 
 // Ambient sound (#22, ADR-0004): default silent, honest states, gesture-gated
 // autoplay, single graph, failure with retry, background suspend/resume.
@@ -237,4 +238,29 @@ test.describe('Ambient sound', () => {
     await toggle(page).click();
     await expect(wrapper(page)).toHaveAttribute('data-ambient-state', 'playing');
   });
+
+  for (const [state, phase, label] of [
+    ['waiting for a tap', 'pending-gesture', 'Tap to start ambient sound'],
+    ['starting', 'enabling', 'Starting ambient sound…'],
+    ['failed', 'failed', 'Retry ambient sound'],
+  ] as const) {
+    test(`the wide bar keeps the full English label while the sound is ${state}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      if (phase === 'pending-gesture') {
+        // The remembered preference waits for the first tap or key, so the
+        // language is switched by script.
+        await gotoExplore(page, 'on');
+        await page.evaluate(() =>
+          document.querySelector<HTMLButtonElement>('[data-testid="language-toggle"]')!.click(),
+        );
+      } else {
+        await stubAmbientResume(page, phase);
+        await gotoExplore(page);
+        await page.getByTestId('language-toggle').click();
+        await toggle(page).click();
+      }
+      await expect(toggle(page)).toHaveAttribute('data-ambient-phase', phase);
+      await expect(toggle(page)).toContainText(label);
+    });
+  }
 });

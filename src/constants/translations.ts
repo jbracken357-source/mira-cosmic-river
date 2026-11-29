@@ -56,6 +56,11 @@ export const TRANSLATIONS = {
     ambientTapToStart: 'Tap to start ambient sound',
     ambientStarting: 'Starting ambient sound…',
     ambientRetry: 'Retry ambient sound',
+    // The compact bar's words for the same three states (#151). The long ones do
+    // not fit its row at 320 wide.
+    ambientTapToStartCompact: 'Tap for sound',
+    ambientStartingCompact: 'Starting…',
+    ambientRetryCompact: 'Tap to retry',
 
     // 今晚的 Mira (#23): the fixed companionship phrase and the save flow's honest
     // states — a lost scene is never passed off as a live capture
@@ -137,6 +142,10 @@ export const TRANSLATIONS = {
     ambientTapToStart: '点按开启环境音',
     ambientStarting: '正在开启环境音…',
     ambientRetry: '重试环境音',
+    // 窄屏顶栏上的三句（#151）。中文在两种顶栏上是同一句。
+    ambientTapToStartCompact: '点按开启环境音',
+    ambientStartingCompact: '正在开启环境音…',
+    ambientRetryCompact: '重试环境音',
 
     // 今晚的 Mira（#23）：固定的相伴短句与如实状态——画面未恢复时绝不冒充实时截图
     tonightSave: '今晚的 Mira',
