@@ -1,0 +1,9 @@
+portrait320-near-en-pending-gesture: base vs head {"maxDiff":140,"diffPixels":59315,"totalPixels":181760}
+  base rows=2 bar=128px wordmark=yielded group=296 label="Tap to start ambient sound"
+  head rows=1 bar=76px wordmark=yielded group=272.3 label="Tap for sound"
+portrait320-near-en-enabling: base vs head {"maxDiff":140,"diffPixels":59282,"totalPixels":181760}
+  base rows=2 bar=128px wordmark=yielded group=296 label="Starting ambient sound…"
+  head rows=1 bar=76px wordmark=yielded group=252.3 label="Starting…"
+portrait320-near-en-failed: base vs head {"maxDiff":157,"diffPixels":59265,"totalPixels":181760}
+  base rows=2 bar=128px wordmark=yielded group=296 label="Retry ambient sound"
+  head rows=1 bar=76px wordmark=yielded group=262.2 label="Tap to retry"

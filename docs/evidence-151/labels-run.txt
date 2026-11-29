@@ -1,0 +1,98 @@
+base 320 zh-CN [pending-gesture] rows=1 bar=76px wordmark=yielded group=283.5 controls=44/70/103/44
+       label "点按开启环境音" toggle 103px
+base 320 zh-CN [enabling] rows=1 bar=76px wordmark=yielded group=293.8 controls=44/70/113/44
+       label "正在开启环境音…" toggle 113px
+base 320 zh-CN [failed] rows=1 bar=76px wordmark=yielded group=258.3 controls=44/70/77/44
+       label "重试环境音" toggle 77px
+base 320 en    [pending-gesture] rows=2 bar=128px wordmark=yielded group=296 controls=51/73/147/44
+       label "Tap to start ambient sound" toggle 147px
+base 320 en    [enabling] rows=2 bar=128px wordmark=yielded group=296 controls=51/73/138/44
+       label "Starting ambient sound…" toggle 138px
+base 320 en    [failed] rows=2 bar=128px wordmark=yielded group=296 controls=51/73/117/44
+       label "Retry ambient sound" toggle 117px
+base 360 zh-CN [pending-gesture] rows=1 bar=76px wordmark=shown group=283.5 controls=44/70/103/44
+       label "点按开启环境音" toggle 103px
+base 360 zh-CN [enabling] rows=1 bar=76px wordmark=yielded group=293.8 controls=44/70/113/44
+       label "正在开启环境音…" toggle 113px
+base 360 zh-CN [failed] rows=1 bar=76px wordmark=shown group=258.3 controls=44/70/77/44
+       label "重试环境音" toggle 77px
+base 360 en    [pending-gesture] rows=2 bar=128px wordmark=yielded group=336 controls=51/73/147/44
+       label "Tap to start ambient sound" toggle 147px
+base 360 en    [enabling] rows=1 bar=76px wordmark=yielded group=327.9 controls=51/73/138/44
+       label "Starting ambient sound…" toggle 138px
+base 360 en    [failed] rows=1 bar=76px wordmark=yielded group=306.5 controls=51/73/117/44
+       label "Retry ambient sound" toggle 117px
+base 375 zh-CN [pending-gesture] rows=1 bar=76px wordmark=shown group=283.5 controls=44/70/103/44
+       label "点按开启环境音" toggle 103px
+base 375 zh-CN [enabling] rows=1 bar=76px wordmark=shown group=293.8 controls=44/70/113/44
+       label "正在开启环境音…" toggle 113px
+base 375 zh-CN [failed] rows=1 bar=76px wordmark=shown group=258.3 controls=44/70/77/44
+       label "重试环境音" toggle 77px
+base 375 en    [pending-gesture] rows=1 bar=76px wordmark=yielded group=336.7 controls=51/73/147/44
+       label "Tap to start ambient sound" toggle 147px
+base 375 en    [enabling] rows=1 bar=76px wordmark=yielded group=327.9 controls=51/73/138/44
+       label "Starting ambient sound…" toggle 138px
+base 375 en    [failed] rows=1 bar=76px wordmark=yielded group=306.5 controls=51/73/117/44
+       label "Retry ambient sound" toggle 117px
+base 390 zh-CN [pending-gesture] rows=1 bar=76px wordmark=shown group=283.5 controls=44/70/103/44
+       label "点按开启环境音" toggle 103px
+base 390 zh-CN [enabling] rows=1 bar=76px wordmark=shown group=293.8 controls=44/70/113/44
+       label "正在开启环境音…" toggle 113px
+base 390 zh-CN [failed] rows=1 bar=76px wordmark=shown group=258.3 controls=44/70/77/44
+       label "重试环境音" toggle 77px
+base 390 en    [pending-gesture] rows=1 bar=76px wordmark=yielded group=336.7 controls=51/73/147/44
+       label "Tap to start ambient sound" toggle 147px
+base 390 en    [enabling] rows=1 bar=76px wordmark=yielded group=327.9 controls=51/73/138/44
+       label "Starting ambient sound…" toggle 138px
+base 390 en    [failed] rows=1 bar=76px wordmark=shown group=306.5 controls=51/73/117/44
+       label "Retry ambient sound" toggle 117px
+head 320 zh-CN [pending-gesture] rows=1 bar=76px wordmark=yielded group=283.5 controls=44/70/103/44
+       label "点按开启环境音" toggle 103px
+head 320 zh-CN [enabling] rows=1 bar=76px wordmark=yielded group=293.8 controls=44/70/113/44
+       label "正在开启环境音…" toggle 113px
+head 320 zh-CN [failed] rows=1 bar=76px wordmark=yielded group=258.3 controls=44/70/77/44
+       label "重试环境音" toggle 77px
+head 320 en    [pending-gesture] rows=1 bar=76px wordmark=yielded group=272.3 controls=51/73/83/44
+       label "Tap for sound" toggle 83px
+head 320 en    [enabling] rows=1 bar=76px wordmark=yielded group=252.3 controls=51/73/63/44
+       label "Starting…" toggle 63px
+head 320 en    [failed] rows=1 bar=76px wordmark=yielded group=262.2 controls=51/73/73/44
+       label "Tap to retry" toggle 73px
+head 360 zh-CN [pending-gesture] rows=1 bar=76px wordmark=shown group=283.5 controls=44/70/103/44
+       label "点按开启环境音" toggle 103px
+head 360 zh-CN [enabling] rows=1 bar=76px wordmark=yielded group=293.8 controls=44/70/113/44
+       label "正在开启环境音…" toggle 113px
+head 360 zh-CN [failed] rows=1 bar=76px wordmark=shown group=258.3 controls=44/70/77/44
+       label "重试环境音" toggle 77px
+head 360 en    [pending-gesture] rows=1 bar=76px wordmark=shown group=272.3 controls=51/73/83/44
+       label "Tap for sound" toggle 83px
+head 360 en    [enabling] rows=1 bar=76px wordmark=shown group=252.3 controls=51/73/63/44
+       label "Starting…" toggle 63px
+head 360 en    [failed] rows=1 bar=76px wordmark=shown group=262.2 controls=51/73/73/44
+       label "Tap to retry" toggle 73px
+head 375 zh-CN [pending-gesture] rows=1 bar=76px wordmark=shown group=283.5 controls=44/70/103/44
+       label "点按开启环境音" toggle 103px
+head 375 zh-CN [enabling] rows=1 bar=76px wordmark=shown group=293.8 controls=44/70/113/44
+       label "正在开启环境音…" toggle 113px
+head 375 zh-CN [failed] rows=1 bar=76px wordmark=shown group=258.3 controls=44/70/77/44
+       label "重试环境音" toggle 77px
+head 375 en    [pending-gesture] rows=1 bar=76px wordmark=shown group=272.3 controls=51/73/83/44
+       label "Tap for sound" toggle 83px
+head 375 en    [enabling] rows=1 bar=76px wordmark=shown group=252.3 controls=51/73/63/44
+       label "Starting…" toggle 63px
+head 375 en    [failed] rows=1 bar=76px wordmark=shown group=262.2 controls=51/73/73/44
+       label "Tap to retry" toggle 73px
+head 390 zh-CN [pending-gesture] rows=1 bar=76px wordmark=shown group=283.5 controls=44/70/103/44
+       label "点按开启环境音" toggle 103px
+head 390 zh-CN [enabling] rows=1 bar=76px wordmark=shown group=293.8 controls=44/70/113/44
+       label "正在开启环境音…" toggle 113px
+head 390 zh-CN [failed] rows=1 bar=76px wordmark=shown group=258.3 controls=44/70/77/44
+       label "重试环境音" toggle 77px
+head 390 en    [pending-gesture] rows=1 bar=76px wordmark=shown group=272.3 controls=51/73/83/44
+       label "Tap for sound" toggle 83px
+head 390 en    [enabling] rows=1 bar=76px wordmark=shown group=252.3 controls=51/73/63/44
+       label "Starting…" toggle 63px
+head 390 en    [failed] rows=1 bar=76px wordmark=shown group=262.2 controls=51/73/73/44
+       label "Tap to retry" toggle 73px
+base: 24 cells with the camera away, 4 not on one row of 76 px: 320 en [pending-gesture], 320 en [enabling], 320 en [failed], 360 en [pending-gesture]
+head: 24 cells with the camera away, 0 not on one row of 76 px
