@@ -13,8 +13,9 @@
 //
 // `shots` captures the frozen near view on each checkout's dev server, through the
 // waits of baseline-harness.mjs, after a drag that brings 今晚的 Mira into the bar.
-// Three views: 320 wide in English, 320 wide in Chinese, 390 wide in English. It
-// prints the pixel diff of each view between the two builds.
+// Five views: 320 wide in English, 320 wide in Chinese, 390 wide in English,
+// the same with the save panel open, and 820 wide in English with a long label.
+// It prints the pixel diff of each view between the two builds.
 //
 // `contrast` measures the four labels' WCAG contrast over the backing at 320 wide
 // in English, by the method of docs/evidence-137. For every glyph pixel of a label
@@ -25,7 +26,8 @@
 // wide in English, 320 wide in Chinese and 1024 wide in English, and reads the
 // bar at each step. The panel opens over the page from inside the row's element,
 // so it must not move the wordmark's verdict. Each ResizeObserver made is
-// counted: a new measurement of the row makes one.
+// counted: the row's fit makes one each time its effect runs, and opening the
+// panel must not run it.
 //
 // `wide` measures the wide bar on both production builds, 660 to 1440 in steps
 // of 20, both languages, the four labels, camera off the main view. It prints
@@ -381,8 +383,8 @@ const PANEL_FRAMES = [
   { width: 1024, height: 900, language: 'en' },
 ];
 
-// Every ResizeObserver made is counted. The row's fit makes one each time it
-// measures, so the count tells when a new measurement started.
+// Every ResizeObserver made is counted. The row's fit makes one each time its
+// effect runs, so the count tells when the row was set up to be measured again.
 function COUNT_OBSERVERS() {
   const Native = window.ResizeObserver;
   window.__resizeObserversCreated = 0;

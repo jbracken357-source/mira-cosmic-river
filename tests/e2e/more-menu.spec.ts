@@ -173,6 +173,14 @@ test.describe('手机顶栏一行排下 (#111)', () => {
       ['return-to-view', 'tonight-save', 'ambient-toggle', 'more-toggle'],
       quietHeight,
     );
+    // A language switch measures the row again, with the panel still open. Esc
+    // would close this panel too, so 「更多」 closes on its own button.
+    await page.getByTestId('more-toggle').click();
+    await page.getByTestId('language-toggle').click();
+    await page.getByTestId('more-toggle').click();
+    await expect(page.getByTestId('more-panel')).toHaveCount(0);
+    await expect(page.getByTestId('tonight-panel')).toBeVisible();
+    await expect(page.getByTestId('top-bar-wordmark')).toBeVisible();
     await page.getByTestId('tonight-close').click();
     await expect(page.getByTestId('tonight-panel')).toHaveCount(0);
     await expect(page.getByTestId('top-bar-wordmark')).toBeVisible();
