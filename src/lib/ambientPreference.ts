@@ -214,6 +214,34 @@ export function primaryAction(phase: AmbientPhase): AmbientEvent {
   }
 }
 
+// `ambientSound` is the label of `off` and of `playing`. Both languages carry
+// all seven words, so one that says a state the same way on both bars says it twice.
+export type AmbientWords = Readonly<{
+  ambientSound: string;
+  ambientTapToStart: string;
+  ambientStarting: string;
+  ambientRetry: string;
+  ambientTapToStartCompact: string;
+  ambientStartingCompact: string;
+  ambientRetryCompact: string;
+}>;
+
+// The one table for what the toggle says in each phase, beside the one for what
+// a press does. `compact` is the compact bar (#151): in English its three state
+// labels are a few words, so the row stays one line at 320 wide.
+export function ambientLabel(phase: AmbientPhase, words: AmbientWords, compact: boolean): string {
+  switch (phase) {
+    case 'pending-gesture':
+      return compact ? words.ambientTapToStartCompact : words.ambientTapToStart;
+    case 'enabling':
+      return compact ? words.ambientStartingCompact : words.ambientStarting;
+    case 'failed':
+      return compact ? words.ambientRetryCompact : words.ambientRetry;
+    default:
+      return words.ambientSound;
+  }
+}
+
 // Distance binding (克制): camera distance to the orbit target maps to a
 // barely-there tone shift — closer is a touch brighter and louder, farther
 // darker and quieter. The range matches the OrbitControls zoom limits in

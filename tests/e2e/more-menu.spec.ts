@@ -6,6 +6,7 @@ import {
   MID_DECLINE_EPOCH,
   PORTRAIT_FRAME,
   SE_FRAME,
+  stubAmbientResume,
 } from './helpers';
 import { calculateOrbitalPosition, PHYSICS } from '../../src/constants/physics';
 import {
@@ -29,7 +30,7 @@ const SEEN_KEY = 'mira:seen-opening';
 // The compact verdict's frames: the two named portrait phones. The landscape
 // phone (844×390) stays wide — its pin is at the bottom of this file.
 
-async function gotoExplore(page: Page, url = APP) {
+async function gotoExplore(page: Page, url = APP, { keypress = true } = {}) {
   await page.addInitScript(
     ({ seenKey }) => {
       localStorage.setItem(seenKey, '1');
@@ -44,7 +45,7 @@ async function gotoExplore(page: Page, url = APP) {
   await expect(page.locator('canvas')).toHaveAttribute('data-camera-pose', /.+/, { timeout: 30000 });
   // A keypress restamps the shared idle clock so the idle takeover never fires
   // mid-assertion on slow software rendering (same guard as top-bar.spec).
-  await page.keyboard.press('Shift');
+  if (keypress) await page.keyboard.press('Shift');
 }
 
 // Read one dev probe ("x,y" screen percents) off the canvas (same seam as the
@@ -253,6 +254,55 @@ test.describe('手机顶栏一行排下 (#111)', () => {
     );
     await expect(page.getByTestId('top-bar-wordmark')).toBeVisible();
   });
+
+  // #151: on the compact bar the ambient toggle says its three states in English
+  // in a few words, so the row stays one line at 320 wide. Each state is reached
+  // as a viewer reaches it: a remembered preference waits, a resume that never
+  // settles keeps the sound starting, a refused one fails it. The waiting state
+  // ends at a pointerdown or a keydown, so there the page is entered without the
+  // usual keypress and the language is switched by script. A wheel is neither,
+  // and it takes the camera off the main view.
+  for (const [state, phase, label] of [
+    ['waiting for a tap', 'pending-gesture', 'Tap for sound'],
+    ['starting', 'enabling', 'Starting…'],
+    ['failed', 'failed', 'Tap to retry'],
+  ] as const) {
+    test(`320×568 keeps one row while the ambient sound is ${state} (en)`, async ({ page }) => {
+      await page.setViewportSize(SE_FRAME);
+      const waiting = phase === 'pending-gesture';
+      if (waiting) await page.addInitScript(() => localStorage.setItem('mira:ambient-sound', '1'));
+      else await stubAmbientResume(page, phase);
+      await gotoExplore(page, APP, { keypress: !waiting });
+      const quietHeight = await quietBarHeight(page);
+
+      if (waiting) {
+        const byScript = (testId: string) =>
+          page.evaluate((id) => document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.click(), testId);
+        await byScript('more-toggle');
+        await byScript('language-toggle');
+        await byScript('more-toggle');
+        await expect(page.getByTestId('more-panel')).toHaveCount(0);
+      } else {
+        await page.getByTestId('more-toggle').click();
+        await page.getByTestId('language-toggle').click();
+        await page.keyboard.press('Escape');
+        await page.getByTestId('ambient-toggle').click();
+      }
+
+      const ambient = page.getByTestId('ambient-toggle');
+      await expect(ambient).toHaveAttribute('data-ambient-phase', phase);
+      await expect(ambient).toContainText(label);
+
+      await manipulateScene(page);
+      await expect(page.getByTestId('return-to-view')).toBeVisible({ timeout: 15000 });
+      await expect(ambient).toHaveAttribute('data-ambient-phase', phase);
+      await expectOneRow(
+        page,
+        ['return-to-view', 'tonight-save', 'ambient-toggle', 'more-toggle'],
+        quietHeight,
+      );
+    });
+  }
 
   test('「更多」 opens and closes by keyboard, handing focus back', async ({ page }) => {
     await page.setViewportSize(PORTRAIT_FRAME);

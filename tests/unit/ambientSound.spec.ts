@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
   AMBIENT_SOUND_KEY,
+  ambientLabel,
   classifyAmbientContextError,
   initialAmbientState,
   loadAmbientPreference,
@@ -168,6 +169,35 @@ test.describe('ambient sound state machine', () => {
     expect(TRANSLATIONS.en.ambientRetry.toLowerCase()).toContain('retry');
     expect(TRANSLATIONS.ch.ambientRetry).toContain('重试');
     expect(TRANSLATIONS.en.ambientSound.toLowerCase()).not.toContain('retry');
+  });
+
+  // #151: the compact bar's row has room for a few words.
+  test('the toggle says the three states in few words on the compact bar, and in full on the wide bar', () => {
+    const long = {
+      'pending-gesture': 'Tap to start ambient sound',
+      enabling: 'Starting ambient sound…',
+      failed: 'Retry ambient sound',
+    } as const;
+    const short = {
+      'pending-gesture': 'Tap for sound',
+      enabling: 'Starting…',
+      failed: 'Tap to retry',
+    } as const;
+    for (const phase of ['pending-gesture', 'enabling', 'failed'] as const) {
+      expect(ambientLabel(phase, TRANSLATIONS.en, false)).toBe(long[phase]);
+      expect(ambientLabel(phase, TRANSLATIONS.en, true)).toBe(short[phase]);
+    }
+    // 中文 says the three states the same way on both bars. So do the resting and
+    // the playing label everywhere.
+    for (const phase of ['off', 'pending-gesture', 'enabling', 'playing', 'failed'] as const) {
+      expect(ambientLabel(phase, TRANSLATIONS.ch, true)).toBe(ambientLabel(phase, TRANSLATIONS.ch, false));
+    }
+    for (const words of [TRANSLATIONS.en, TRANSLATIONS.ch]) {
+      for (const phase of ['off', 'playing'] as const) {
+        expect(ambientLabel(phase, words, true)).toBe(ambientLabel(phase, words, false));
+      }
+      expect(ambientLabel('playing', words, false)).toBe(words.ambientSound);
+    }
   });
 
   test('a denial is never auto-retried on foreground return', () => {
