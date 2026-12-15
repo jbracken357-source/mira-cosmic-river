@@ -49,8 +49,32 @@ export default function LowerEdge() {
           transition={{ duration: TRANSITIONS.MILESTONE_HINT_FADE }}
           className="flex justify-center"
         >
-          <div className="backdrop-blur-sm bg-white/5 border border-white/10 px-4 py-2 rounded-full">
-            <span className="text-xs tracking-[0.18em] uppercase text-white/55 font-extralight">
+          <div
+            className={`relative overflow-hidden backdrop-blur-xl bg-[#06040d]/82 px-4 py-2 rounded-full inline-flex items-center gap-2 border ${
+              armed === 'maximum'
+                ? 'border-amber-300/30 shadow-[0_8px_28px_rgba(0,0,0,0.6),0_0_20px_rgba(255,196,105,0.14)]'
+                : 'border-rose-400/28 shadow-[0_8px_28px_rgba(0,0,0,0.6),0_0_20px_rgba(244,63,94,0.14)]'
+            }`}
+          >
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent ${
+                armed === 'maximum' ? 'via-amber-300/80' : 'via-rose-400/75'
+              } to-transparent`}
+            />
+            <span
+              aria-hidden="true"
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                armed === 'maximum'
+                  ? 'bg-amber-200 shadow-[0_0_8px_rgba(253,224,71,0.7)]'
+                  : 'bg-rose-300 shadow-[0_0_8px_rgba(251,113,133,0.65)]'
+              }`}
+            />
+            <span
+              className={`text-xs tracking-[0.18em] uppercase font-extralight ${
+                armed === 'maximum' ? 'text-amber-50/88' : 'text-rose-50/88'
+              }`}
+            >
               {milestoneText}
             </span>
           </div>

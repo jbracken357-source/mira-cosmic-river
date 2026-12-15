@@ -1,19 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-  <!-- Mira Cosmic River favicon - Binary star system -->
-  <!-- Background -->
-  <circle cx="16" cy="16" r="16" fill="#0a0612"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="obsidian-bg" cx="46%" cy="44%" r="62%">
+      <stop offset="0%" stop-color="#140c24" />
+      <stop offset="70%" stop-color="#07040e" />
+      <stop offset="100%" stop-color="#040208" />
+    </radialGradient>
+    <linearGradient id="rim-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f6d699" stop-opacity="0.72" />
+      <stop offset="50%" stop-color="#a78bfa" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#60a5fa" stop-opacity="0.58" />
+    </linearGradient>
+    <linearGradient id="cosmic-river" x1="88%" y1="36%" x2="8%" y2="66%">
+      <stop offset="0%" stop-color="#ffb85c" stop-opacity="0.88" />
+      <stop offset="45%" stop-color="#a78bfa" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#4ea8ff" stop-opacity="0.08" />
+    </linearGradient>
+    <linearGradient id="l1-bridge" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff9944" stop-opacity="0.95" />
+      <stop offset="55%" stop-color="#fff0c8" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#7ec4ff" stop-opacity="0.95" />
+    </linearGradient>
+    <radialGradient id="mira-a-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fff3d1" />
+      <stop offset="38%" stop-color="#ff9d42" />
+      <stop offset="72%" stop-color="#ff5e24" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#ff5e24" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="mira-b-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="35%" stop-color="#8ecaff" />
+      <stop offset="75%" stop-color="#4e8fff" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#4e8fff" stop-opacity="0" />
+    </radialGradient>
+  </defs>
 
-  <!-- Mira A - Primary orange star -->
-  <circle cx="10" cy="16" r="4" fill="#ff6b35" opacity="0.9"/>
-  <circle cx="10" cy="16" r="6" fill="#ff6b35" opacity="0.2"/>
+  <!-- Deep obsidian astronomical medallion -->
+  <circle cx="32" cy="32" r="30.5" fill="url(#obsidian-bg)" stroke="url(#rim-gold)" stroke-width="1.3" />
 
-  <!-- Mira B - Secondary blue-white star -->
-  <circle cx="22" cy="16" r="2" fill="#60a5fa" opacity="0.9"/>
-  <circle cx="22" cy="16" r="3.5" fill="#60a5fa" opacity="0.2"/>
+  <!-- Sweeping 13-light-year golden-to-cyan river arc -->
+  <path
+    d="M 41 25 C 31 24, 21 30, 8 42 C 18 37, 29 33, 41 28 Z"
+    fill="url(#cosmic-river)"
+    opacity="0.72"
+  />
+  <path
+    d="M 41 26.5 C 30 27, 20 33, 7.5 41.5"
+    fill="none"
+    stroke="url(#cosmic-river)"
+    stroke-width="2.1"
+    stroke-linecap="round"
+  />
 
-  <!-- Orbit hint -->
-  <ellipse cx="16" cy="16" rx="8" ry="3" fill="none" stroke="#a78bfa" stroke-width="0.5" opacity="0.4"/>
+  <!-- L1 tidal plasma bridge -->
+  <path
+    d="M 41 26.5 Q 45.5 24 50.5 23.5"
+    fill="none"
+    stroke="url(#l1-bridge)"
+    stroke-width="1.6"
+    stroke-linecap="round"
+  />
 
-  <!-- Material stream hint -->
-  <line x1="14" y1="16" x2="18" y2="16" stroke="#fef3c7" stroke-width="0.5" opacity="0.3"/>
+  <!-- Mira A - radiant molten-gold red giant -->
+  <circle cx="40.5" cy="26.5" r="11" fill="url(#mira-a-glow)" />
+  <circle cx="40.5" cy="26.5" r="6.1" fill="#ff7b33" />
+  <circle cx="40.5" cy="26.5" r="3.6" fill="#ffd99a" />
+
+  <!-- Mira B - sapphire companion with 4-point optical diffraction glint -->
+  <circle cx="51" cy="23.5" r="6.5" fill="url(#mira-b-glow)" />
+  <path
+    d="M 51 16.5 L 51.6 22.9 L 58 23.5 L 51.6 24.1 L 51 30.5 L 50.4 24.1 L 44 23.5 L 50.4 22.9 Z"
+    fill="#d8eeff"
+    opacity="0.92"
+  />
+  <circle cx="51" cy="23.5" r="2.1" fill="#ffffff" />
 </svg>

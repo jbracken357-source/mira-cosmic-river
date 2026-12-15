@@ -92,13 +92,39 @@ export default function CinematicOverlay({
         {caption && (
           <motion.div
             key={caption}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0, transition: { duration: reduceMotion ? 0 : TRANSITIONS.CAPTION_EXIT } }}
-            transition={{ duration: Math.min(fade, .75) }}
+            initial={
+              reduceMotion
+                ? { opacity: 0 }
+                : { opacity: 0, y: 10, filter: 'blur(8px)', letterSpacing: '0.18em' }
+            }
+            animate={
+              reduceMotion
+                ? { opacity: 1 }
+                : { opacity: 1, y: 0, filter: 'blur(0px)', letterSpacing: '0.12em' }
+            }
+            exit={
+              reduceMotion
+                ? { opacity: 0, transition: { duration: 0 } }
+                : {
+                    opacity: 0,
+                    y: -5,
+                    filter: 'blur(4px)',
+                    transition: { duration: TRANSITIONS.CAPTION_EXIT, ease: [0.4, 0, 1, 1] },
+                  }
+            }
+            transition={{
+              duration: reduceMotion ? 0 : Math.min(fade, 0.72),
+              ease: [0.16, 1, 0.3, 1],
+            }}
             className="absolute bottom-32 md:bottom-24 left-6 md:left-12 right-6 md:right-12 pointer-events-none select-none"
           >
-            <p className="text-white/85 text-lg md:text-2xl font-extralight tracking-wider leading-relaxed" style={{ textShadow: '0 2px 16px #000' }}>
+            <p
+              className="text-white/88 text-lg md:text-2xl font-extralight leading-relaxed"
+              style={{
+                textShadow:
+                  '0 2px 18px rgba(0, 0, 0, 0.92), 0 0 28px rgba(254, 243, 199, 0.24), 0 0 56px rgba(255, 179, 107, 0.12)',
+              }}
+            >
               {caption}
             </p>
           </motion.div>
@@ -113,21 +139,56 @@ export default function CinematicOverlay({
             data-testid="final-title"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: finalFade }}
+            transition={{ duration: reduceMotion ? 0 : Math.min(finalFade, 1.0), ease: [0.16, 1, 0.3, 1] }}
             className="absolute top-1/3 left-6 md:left-12 pointer-events-none select-none"
-            style={{ textShadow: '0 2px 16px #000' }}
+            style={{
+              textShadow:
+                '0 2px 20px rgba(0, 0, 0, 0.92), 0 0 36px rgba(254, 243, 199, 0.22)',
+            }}
           >
-            <h1 className="font-display text-5xl md:text-7xl lg:text-8xl font-light text-white/90 tracking-wider">
+            <motion.h1
+              initial={
+                reduceMotion
+                  ? false
+                  : { filter: 'blur(6px)', letterSpacing: '0.06em', y: 6 }
+              }
+              animate={
+                reduceMotion
+                  ? { filter: 'blur(0px)', letterSpacing: '0.14em', y: 0 }
+                  : { filter: 'blur(0px)', letterSpacing: '0.16em', y: 0 }
+              }
+              transition={{ duration: reduceMotion ? 0 : 1.05, ease: [0.16, 1, 0.3, 1] }}
+              className="font-display text-5xl md:text-7xl lg:text-8xl font-light text-white/92"
+            >
               Mira
-            </h1>
+            </motion.h1>
+            <motion.div
+              aria-hidden="true"
+              initial={reduceMotion ? false : { scaleX: 0, opacity: 0 }}
+              animate={{ scaleX: 1, opacity: 1 }}
+              transition={{
+                duration: reduceMotion ? 0 : 0.85,
+                delay: reduceMotion ? 0 : 0.2,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+              style={{ transformOrigin: 'center' }}
+              className="h-px w-28 md:w-44 my-3.5 bg-gradient-to-r from-transparent via-[#f6d699]/80 to-transparent shadow-[0_0_12px_rgba(246,214,153,0.45)]"
+            />
             {/* Italic belongs to the Latin run only — synthetic oblique on CJK
                 glyph shapes reads as broken, not romantic. */}
-            <p
+            <motion.p
               data-testid="opening-subtitle"
-              className={`text-white/60 text-sm md:text-lg font-extralight tracking-[0.25em] mt-3 ${language === 'en' ? 'italic' : ''}`}
+              initial={reduceMotion ? false : { opacity: 0, y: 6, filter: 'blur(4px)' }}
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+              transition={{
+                duration: reduceMotion ? 0 : 0.72,
+                delay: reduceMotion ? 0 : 0.28,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+              className={`text-white/75 text-sm md:text-lg font-extralight tracking-[0.24em] ${language === 'en' ? 'italic' : ''}`}
             >
               {t.subtitle}
-            </p>
+            </motion.p>
           </motion.div>
         )}
       </AnimatePresence>
@@ -411,10 +472,14 @@ function ExploreUI({ onSelectStar }: { onSelectStar: (star: StarName | null) => 
               animate={{ opacity: 1 }}
               exit={{ opacity: 0, transition: { duration: reduceMotion ? 0 : TRANSITIONS.MORE_PANEL_FADE } }}
               transition={{ duration: reduceMotion ? 0 : TRANSITIONS.MORE_PANEL_FADE }}
-              className={`absolute top-full left-3 mt-2 z-50 backdrop-blur-md bg-black/65 border border-white/10 rounded-xl px-2 py-1.5 flex flex-col gap-0.5 focus:outline-none ${
+              className={`overflow-hidden absolute top-full left-3 mt-2 z-50 backdrop-blur-xl bg-[#06040d]/84 bg-gradient-to-b from-white/[0.04] to-transparent border border-white/[0.10] rounded-xl px-2 py-1.5 flex flex-col gap-0.5 shadow-[0_18px_48px_rgba(0,0,0,0.68)] focus:outline-none ${
                 epilogueHush ? '' : 'pointer-events-auto'
               }`}
             >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/55 to-transparent"
+              />
               {tucked.pause && (
                 <button
                   data-testid="pause-toggle"

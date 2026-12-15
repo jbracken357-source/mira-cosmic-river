@@ -10,6 +10,7 @@ import {
   transition,
   distanceTone,
 } from '../../src/lib/ambientPreference';
+import { computeNarrativeTargets } from '../../src/lib/ambientGraph';
 import { TRANSLATIONS } from '../../src/constants/translations';
 import type { AmbientSoundState } from '../../src/lib/ambientPreference';
 
@@ -280,5 +281,88 @@ test.describe('distance tone', () => {
   test('clamps outside the zoom range instead of drifting', () => {
     expect(distanceTone(0)).toEqual(distanceTone(5));
     expect(distanceTone(1000)).toEqual(distanceTone(40));
+  });
+});
+
+test.describe('narrative soundscape choreography', () => {
+  test('15s opening score swells drone, blooms fifth at bridge ignition, widens on river reveal, and settles continuously', () => {
+    const start = computeNarrativeTargets(
+      { openingTimeSec: 0.2, bridgeReveal01: 0, riverReveal01: 0, dragVelocity01: 0, dragPan: 0, epilogueActive: false },
+      600,
+      0.5,
+      0.5,
+    );
+    const bridge = computeNarrativeTargets(
+      { openingTimeSec: 3.2, bridgeReveal01: 0.85, riverReveal01: 0.1, dragVelocity01: 0, dragPan: 0, epilogueActive: false },
+      600,
+      0.5,
+      0.5,
+    );
+    const river = computeNarrativeTargets(
+      { openingTimeSec: 9.5, bridgeReveal01: 1, riverReveal01: 0.9, dragVelocity01: 0, dragPan: 0, epilogueActive: false },
+      600,
+      0.5,
+      0.5,
+    );
+    const settled = computeNarrativeTargets(
+      { openingTimeSec: 15.0, bridgeReveal01: 1, riverReveal01: 1, dragVelocity01: 0, dragPan: 0, epilogueActive: false },
+      600,
+      0.5,
+      0.5,
+    );
+    const explore = computeNarrativeTargets(
+      { openingTimeSec: null, bridgeReveal01: 1, riverReveal01: 1, dragVelocity01: 0, dragPan: 0, epilogueActive: false },
+      600,
+      0.5,
+      0.5,
+    );
+
+    expect(start.droneGain).toBeLessThan(bridge.droneGain);
+    expect(bridge.fifthBloomGain).toBeGreaterThan(0.02);
+    expect(river.noiseCutoffHz).toBeGreaterThan(start.noiseCutoffHz);
+    expect(river.shimmerGain).toBeGreaterThan(start.shimmerGain);
+    // Settled opening matches steady explore seamlessly (zero click/step at handoff)
+    expect(settled.droneGain).toBeCloseTo(explore.droneGain, 5);
+    expect(settled.fifthBloomGain).toBeCloseTo(0, 5);
+    expect(settled.noiseCutoffHz).toBeCloseTo(explore.noiseCutoffHz, 5);
+    expect(settled.shimmerGain).toBeCloseTo(explore.shimmerGain, 5);
+    expect(settled.wetGain).toBeCloseTo(explore.wetGain, 5);
+  });
+
+  test('epilogue hush attenuates shimmer, deepens warm reverb, and keeps Mira A heartbeat', () => {
+    const explore = computeNarrativeTargets(
+      { openingTimeSec: null, bridgeReveal01: 1, riverReveal01: 1, dragVelocity01: 0, dragPan: 0, epilogueActive: false },
+      650,
+      0.8,
+      0.6,
+    );
+    const epilogue = computeNarrativeTargets(
+      { openingTimeSec: null, bridgeReveal01: 1, riverReveal01: 1, dragVelocity01: 0, dragPan: 0, epilogueActive: true },
+      650,
+      0.8,
+      0.6,
+    );
+    expect(epilogue.shimmerGain).toBeLessThan(explore.shimmerGain);
+    expect(epilogue.wetGain).toBeGreaterThan(explore.wetGain);
+    expect(epilogue.droneGain).toBeGreaterThanOrEqual(explore.droneGain);
+  });
+
+  test('orbital drag Doppler breeze scales with angular drag velocity and returns to zero at rest', () => {
+    const rest = computeNarrativeTargets(
+      { openingTimeSec: null, bridgeReveal01: 1, riverReveal01: 1, dragVelocity01: 0, dragPan: 0, epilogueActive: false },
+      600,
+      0.5,
+      0.5,
+    );
+    const orbitDrag = computeNarrativeTargets(
+      { openingTimeSec: null, bridgeReveal01: 1, riverReveal01: 1, dragVelocity01: 0.75, dragPan: -0.6, epilogueActive: false },
+      600,
+      0.5,
+      0.5,
+    );
+    expect(rest.dragBreezeGain).toBe(0);
+    expect(orbitDrag.dragBreezeGain).toBeGreaterThan(0.05);
+    expect(orbitDrag.dragBandpassHz).toBeGreaterThan(rest.dragBandpassHz);
+    expect(orbitDrag.dragPan).toBeCloseTo(-0.6, 5);
   });
 });

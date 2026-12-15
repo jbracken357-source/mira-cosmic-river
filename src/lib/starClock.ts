@@ -57,11 +57,16 @@ function fractional(x: number): number {
 
 // Two cosine half-waves of unequal length — a fast rise, a slow decline. Both halves meet at
 // zero slope, so brightness stays smooth across the minimum and across the 0/1 wrap.
-function brightnessAt(phase: number): number {
-  if (phase > DECLINE_FRACTION) {
-    return 0.5 * (1 - Math.cos(Math.PI * ((phase - DECLINE_FRACTION) / RISE_FRACTION)));
+export function pulsationBrightnessAt(phase: number): number {
+  const p = fractional(phase);
+  if (p > DECLINE_FRACTION) {
+    return 0.5 * (1 - Math.cos(Math.PI * ((p - DECLINE_FRACTION) / RISE_FRACTION)));
   }
-  return 0.5 * (1 + Math.cos(Math.PI * (phase / DECLINE_FRACTION)));
+  return 0.5 * (1 + Math.cos(Math.PI * (p / DECLINE_FRACTION)));
+}
+
+export function pulsationCycleDay(sky: SkyState): number {
+  return Math.min(332, Math.max(1, Math.floor(fractional(sky.pulsationPhase) * MIRA_PERIOD_DAYS) + 1));
 }
 
 export function skyStateAt(date: Date): SkyState {
@@ -69,7 +74,7 @@ export function skyStateAt(date: Date): SkyState {
   const sinceMaximum = (ms - MIRA_MAXIMUM_EPOCH_MS) / DAY_MS;
 
   const pulsationPhase = fractional(sinceMaximum / MIRA_PERIOD_DAYS);
-  const brightness = brightnessAt(pulsationPhase);
+  const brightness = pulsationBrightnessAt(pulsationPhase);
 
   // Colour saturates ahead of luminosity: Mira A reaches its whitest while it is still
   // brightening. Keeping the two curves separate is what makes the colour shift a distinct

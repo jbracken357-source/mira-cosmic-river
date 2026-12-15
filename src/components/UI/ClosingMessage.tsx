@@ -55,22 +55,71 @@ export default function ClosingMessage() {
           transition={{ duration: reduceMotion ? 0 : TRANSITIONS.EPILOGUE_ENTER }}
           className="absolute inset-0 flex items-center justify-center z-30 pointer-events-none pl-[max(2rem,env(safe-area-inset-left))] pr-[max(2rem,env(safe-area-inset-right))]"
         >
-          {/* A soft local dusk behind the line: the epilogue must stay readable where
-              the framing puts it over the pair's glow (reduced motion never flies the
-              closing camera, so the text lands on the explore framing). */}
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_40%_at_50%_50%,rgba(3,1,5,0.55),transparent_75%)]" />
-          <p
-            data-testid="epilogue-text"
-            className="relative font-epilogue text-white/70 text-xl md:text-3xl max-w-xl px-8 text-center leading-relaxed"
-            style={{ textShadow: '0 2px 20px rgba(0,0,0,0.8), 0 0 40px rgba(0,0,0,0.5)' }}
-          >
-            <span data-testid="epilogue-line-1" className="block">
-              {protectToken(line1, token)}
-            </span>
-            <span data-testid="epilogue-line-2" className="block">
-              {protectToken(line2, token)}
-            </span>
-          </p>
+          {/* Soft legibility dusk + understated warm starlight radial bloom behind the epilogue */}
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_62%_42%_at_50%_50%,rgba(4,2,10,0.62),transparent_75%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_44%_28%_at_50%_50%,rgba(255,212,150,0.085),rgba(167,139,250,0.035)_46%,transparent_72%)]" />
+          <div className="relative flex flex-col items-center">
+            <motion.div
+              aria-hidden="true"
+              initial={reduceMotion ? false : { scaleX: 0, opacity: 0 }}
+              animate={{ scaleX: 1, opacity: 1 }}
+              transition={{
+                duration: reduceMotion ? 0 : 0.85,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+              style={{ transformOrigin: 'center' }}
+              className="w-20 md:w-28 h-px mb-5 bg-gradient-to-r from-transparent via-[#f6d699]/65 to-transparent"
+            />
+            <motion.p
+              data-testid="epilogue-text"
+              initial={reduceMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: reduceMotion ? 0 : TRANSITIONS.EPILOGUE_ENTER }}
+              className="relative font-epilogue text-white/80 text-xl md:text-3xl max-w-xl px-8 text-center leading-relaxed"
+              style={{
+                textShadow:
+                  '0 2px 22px rgba(0, 0, 0, 0.88), 0 0 36px rgba(254, 243, 199, 0.22)',
+              }}
+            >
+              <motion.span
+                data-testid="epilogue-line-1"
+                initial={reduceMotion ? false : { opacity: 0, y: 8, filter: 'blur(6px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                transition={{
+                  duration: reduceMotion ? 0 : TRANSITIONS.EPILOGUE_ENTER,
+                  ease: [0.16, 1, 0.3, 1],
+                }}
+                className="block"
+              >
+                {protectToken(line1, token)}
+              </motion.span>
+              <motion.span
+                data-testid="epilogue-line-2"
+                initial={reduceMotion ? false : { opacity: 0, y: 10, filter: 'blur(6px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                transition={{
+                  duration: reduceMotion ? 0 : 0.82,
+                  delay: reduceMotion ? 0 : 0.58,
+                  ease: [0.16, 1, 0.3, 1],
+                }}
+                className="block mt-1.5"
+              >
+                {protectToken(line2, token)}
+              </motion.span>
+            </motion.p>
+            <motion.div
+              aria-hidden="true"
+              initial={reduceMotion ? false : { scaleX: 0, opacity: 0 }}
+              animate={{ scaleX: 1, opacity: 1 }}
+              transition={{
+                duration: reduceMotion ? 0 : 0.85,
+                delay: reduceMotion ? 0 : 0.72,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+              style={{ transformOrigin: 'center' }}
+              className="w-14 md:w-20 h-px mt-5 bg-gradient-to-r from-transparent via-[#f6d699]/50 to-transparent"
+            />
+          </div>
         </motion.div>
       )}
     </AnimatePresence>

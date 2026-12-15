@@ -93,11 +93,15 @@ export default function TonightSave({ compact = false }: { compact?: boolean }) 
           initial={{ opacity: 0, y: reduceMotion ? 0 : 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.16, 1, 0.3, 1] }}
-          className="pointer-events-auto fixed left-3 right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-24 z-50 md:w-[min(92vw,26rem)] backdrop-blur-md bg-black/65 border border-white/10 rounded-xl p-4 md:p-5 flex flex-col gap-3 shadow-[0_24px_60px_rgba(0,0,0,0.55)] max-h-[calc(100dvh-1.5rem)] overflow-y-auto focus:outline-none"
+          className="pointer-events-auto fixed left-3 right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] md:left-1/2 md:right-auto md:-translate-x-1/2 md:bottom-24 z-50 md:w-[min(92vw,26rem)] overflow-hidden backdrop-blur-xl bg-[#06040d]/84 bg-gradient-to-br from-amber-400/[0.06] via-transparent to-indigo-400/[0.05] border border-white/[0.10] rounded-xl p-4 md:p-5 flex flex-col gap-3 shadow-[0_24px_64px_rgba(0,0,0,0.72)] max-h-[calc(100dvh-1.5rem)] overflow-y-auto focus:outline-none"
         >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/65 to-transparent"
+          />
           <div className="flex items-center justify-between">
             {/* The panel's own title is the same name — mixed case here too (#90). */}
-            <p className="text-xs tracking-[0.25em] text-white/55 font-extralight">
+            <p className="text-xs tracking-[0.25em] text-white/62 font-extralight">
               {t.tonightSave}
             </p>
             <button
@@ -114,7 +118,7 @@ export default function TonightSave({ compact = false }: { compact?: boolean }) 
               data-testid="tonight-preview"
               src={previewUrl}
               alt={t.tonightSave}
-              className="max-h-[38dvh] w-auto mx-auto rounded-lg border border-white/10"
+              className="max-h-[38dvh] w-auto mx-auto rounded-lg border border-white/[0.12] shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
             />
           )}
 

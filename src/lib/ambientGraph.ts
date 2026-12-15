@@ -6,10 +6,13 @@
 //   reverb       3.8s procedural stereo velvet-noise ConvolverNode (~4ms startup)
 //   noise bed    looped stereo filtered dust -> distance-mapped lowpass
 //                -> slow swell (LFO on gain) -------------------> master + reverb
+//   drag breeze  same dust source -> velocity-driven bandpass + pan -> master + reverb
 //   warm drone   detuned 54 Hz pair + 81 Hz fifth + 108 Hz warm triangle
 //                -> pulsation-synced lowpass -------------------> master + reverb
+//   fifth bloom  162.18 / 243.27 Hz L1-bridge ignition bloom ------> reverb
 //   glass air    three binaurally panned Lydian harmonics (324 / 487 / 608 Hz)
 //                with slow asynchronous swells -----------------> reverb
+//   star tones   resonant bowl (Mira A), sapphire harmonic (Mira B), arpeggio (Tail)
 //   river chime  whisper-soft crystalline overtones triggered when sweeping
 //                through the river's spine ---------------------> pan -> reverb
 //
@@ -21,6 +24,31 @@ export const AMBIENT_BASE_LEVEL = 0.18;
 
 const CHIME_SCALE_HZ = [324.4, 364.9, 432.5, 486.6, 540.7, 648.8, 729.9] as const;
 const CHIME_MIN_INTERVAL_MS = 280;
+const STAR_TONE_MIN_INTERVAL_MS = 180;
+
+export type StarToneKind = 'miraA' | 'miraB' | 'tail';
+
+export interface AmbientNarrativeState {
+  openingTimeSec: number | null;
+  bridgeReveal01: number;
+  riverReveal01: number;
+  dragVelocity01: number;
+  dragPan: number;
+  epilogueActive: boolean;
+}
+
+export interface NarrativeTargets {
+  droneGain: number;
+  droneCutoffHz: number;
+  fifthBloomGain: number;
+  noiseGain: number;
+  noiseCutoffHz: number;
+  shimmerGain: number;
+  wetGain: number;
+  dragBreezeGain: number;
+  dragBandpassHz: number;
+  dragPan: number;
+}
 
 export interface AmbientGraph {
   master: GainNode;
@@ -28,7 +56,98 @@ export interface AmbientGraph {
   stop: () => void;
   setTone: (tone: AmbientTone) => void;
   setPulse: (heartbeat01: number, brightness01: number) => void;
+  setNarrative: (
+    narrative: AmbientNarrativeState,
+    baseCutoffHz: number,
+    heartbeat01: number,
+    brightness01: number,
+  ) => void;
   triggerRiverChime: (ndcX: number, ndcY: number) => void;
+  triggerStarTone: (star: StarToneKind) => void;
+}
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / Math.max(1e-5, edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * clamp01(t);
+}
+
+// Pure narrative choreography mapping for the 15s opening score, orbital drag Doppler
+// breeze, and epilogue hush — shared by the live audio graph and unit tests.
+export function computeNarrativeTargets(
+  state: AmbientNarrativeState,
+  baseCutoffHz: number,
+  heartbeat01: number,
+  brightness01: number,
+): NarrativeTargets {
+  const h = clamp01(heartbeat01);
+  const b = clamp01(brightness01);
+  const steadyDroneCutoff = 115 + h * 95 + b * 55;
+  const steadyShimmer = 0.032 + b * 0.042;
+  const dragVel = clamp01(state.dragVelocity01);
+  const dragPan = Math.max(-0.85, Math.min(0.85, state.dragPan));
+
+  if (state.epilogueActive) {
+    return {
+      droneGain: 0.50,
+      droneCutoffHz: 98 + h * 72 + b * 24,
+      fifthBloomGain: 0,
+      noiseGain: 0.18,
+      noiseCutoffHz: Math.min(baseCutoffHz, 340),
+      shimmerGain: 0.012,
+      wetGain: 0.82,
+      dragBreezeGain: dragVel * 0.03,
+      dragBandpassHz: 260 + dragVel * 480,
+      dragPan,
+    };
+  }
+
+  if (state.openingTimeSec !== null) {
+    const t = Math.max(0, state.openingTimeSec);
+    // 0-2s: deep sub-swell rises gently from near-silence as Mira A glows in.
+    const subSwell = smoothstep(0, 2.0, t);
+    // 2-4s: ethereal fifth harmonic resonance blooms as L1 bridge ignites, resolving by 15s.
+    const bridgeIn = smoothstep(0.05, 0.75, clamp01(state.bridgeReveal01));
+    const settleResolve = smoothstep(12.5, 15.0, t);
+    const fifthBloomGain = 0.048 * bridgeIn * (1 - settleResolve);
+    // 4-12s: river unfurl widens noise cutoff and cathedral shimmer, then resolves at 12.5-15s.
+    const riverUnfurl = clamp01(state.riverReveal01) * smoothstep(3.0, 11.5, t);
+    const openingShimmer = lerp(0.008, 0.072, riverUnfurl);
+    const openingCutoff = lerp(240, baseCutoffHz * 1.18, riverUnfurl);
+
+    return {
+      droneGain: lerp(0.06, 0.44, subSwell),
+      droneCutoffHz: lerp(85, steadyDroneCutoff, smoothstep(0.2, 4.5, t)),
+      fifthBloomGain,
+      noiseGain: lerp(0.10, 0.34, smoothstep(1.5, 11.0, t)),
+      noiseCutoffHz: lerp(openingCutoff, baseCutoffHz, settleResolve),
+      shimmerGain: lerp(openingShimmer, steadyShimmer, settleResolve),
+      wetGain: lerp(lerp(0.46, 0.72, riverUnfurl), 0.62, settleResolve),
+      dragBreezeGain: 0,
+      dragBandpassHz: 320,
+      dragPan: 0,
+    };
+  }
+
+  return {
+    droneGain: 0.44,
+    droneCutoffHz: steadyDroneCutoff,
+    fifthBloomGain: 0,
+    noiseGain: 0.34,
+    noiseCutoffHz: baseCutoffHz,
+    shimmerGain: steadyShimmer,
+    wetGain: 0.62,
+    dragBreezeGain: dragVel * 0.13,
+    dragBandpassHz: 260 + dragVel * 680,
+    dragPan,
+  };
 }
 
 // Deterministic PRNG so offline renders and stereo reverb IRs stay reproducible.
@@ -136,6 +255,17 @@ export function createAmbientGraph(context: BaseAudioContext): AmbientGraph {
   noiseGain.connect(master);
   if (convolver) noiseGain.connect(reverbBus);
 
+  // Orbital drag Doppler breeze: noise -> velocity-mapped bandpass -> stereo pan -> master + reverb.
+  const dragBandpass = context.createBiquadFilter();
+  dragBandpass.type = 'bandpass';
+  dragBandpass.frequency.value = 320;
+  dragBandpass.Q.value = 1.8;
+  const dragGain = context.createGain();
+  dragGain.gain.value = 0;
+  const dragPanner = connectPanned(context, dragBandpass.connect(dragGain), master, 0);
+  if (convolver) (dragPanner ?? dragGain).connect(reverbBus);
+  noise.connect(dragBandpass);
+
   // Warm Mira A sub-drone: detuned 54 Hz pair + 81 Hz open fifth + soft 108 Hz triangle
   // shaped by a lowpass filter that breathes with Mira A's ~8s visual pulsation.
   const droneFilter = context.createBiquadFilter();
@@ -166,6 +296,24 @@ export function createAmbientGraph(context: BaseAudioContext): AmbientGraph {
     droneOscs.push(osc);
   }
 
+  // Ethereal fifth harmonic resonance (blooms during 2-4s L1 bridge ignition).
+  const fifthBloomGain = context.createGain();
+  fifthBloomGain.gain.value = 0;
+  fifthBloomGain.connect(reverbBus);
+  const fifthOscs: OscillatorNode[] = [];
+  for (const spec of [
+    { freq: 162.18, gain: 0.56, pan: -0.25 },
+    { freq: 243.27, gain: 0.42, pan: 0.28 },
+  ]) {
+    const osc = context.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = spec.freq;
+    const g = context.createGain();
+    g.gain.value = spec.gain;
+    connectPanned(context, osc.connect(g), fifthBloomGain, spec.pan);
+    fifthOscs.push(osc);
+  }
+
   // Binaural Lydian glass shimmer (Mira B's starlight voice, drenched in stereo reverb).
   const shimmerBus = context.createGain();
   shimmerBus.gain.value = 0.048;
@@ -189,11 +337,19 @@ export function createAmbientGraph(context: BaseAudioContext): AmbientGraph {
     shimmerOscs.push(osc, lfo);
   }
 
-  const sources: AudioScheduledSourceNode[] = [noise, noiseLfo, droneLfo, ...droneOscs, ...shimmerOscs];
+  const sources: AudioScheduledSourceNode[] = [
+    noise,
+    noiseLfo,
+    droneLfo,
+    ...droneOscs,
+    ...fifthOscs,
+    ...shimmerOscs,
+  ];
   lowpass.frequency.value = distanceTone(0).cutoffHz;
 
   let stopped = false;
   let lastChimeAt = 0;
+  let lastStarToneAt = 0;
 
   return {
     master,
@@ -214,7 +370,14 @@ export function createAmbientGraph(context: BaseAudioContext): AmbientGraph {
       convolver?.disconnect();
       wetGain?.disconnect();
       shimmerBus.disconnect();
+      fifthBloomGain.disconnect();
+      dragBandpass.disconnect();
+      dragGain.disconnect();
+      dragPanner?.disconnect();
       droneFilter.disconnect();
+      droneGain.disconnect();
+      noiseGain.disconnect();
+      lowpass.disconnect();
       master.disconnect();
     },
     setTone(next: AmbientTone) {
@@ -230,6 +393,26 @@ export function createAmbientGraph(context: BaseAudioContext): AmbientGraph {
       droneFilter.frequency.setTargetAtTime(115 + h * 95 + b * 55, now, 0.16);
       // Brighter nights of the 332-day cycle lift the glass shimmer slightly.
       shimmerBus.gain.setTargetAtTime(0.032 + b * 0.042, now, 0.28);
+    },
+    setNarrative(
+      narrative: AmbientNarrativeState,
+      baseCutoffHz: number,
+      heartbeat01: number,
+      brightness01: number,
+    ) {
+      if (stopped) return;
+      const now = context.currentTime;
+      const targets = computeNarrativeTargets(narrative, baseCutoffHz, heartbeat01, brightness01);
+      droneGain.gain.setTargetAtTime(targets.droneGain, now, 0.24);
+      droneFilter.frequency.setTargetAtTime(targets.droneCutoffHz, now, 0.18);
+      fifthBloomGain.gain.setTargetAtTime(targets.fifthBloomGain, now, 0.22);
+      noiseGain.gain.setTargetAtTime(targets.noiseGain, now, 0.25);
+      lowpass.frequency.setTargetAtTime(targets.noiseCutoffHz, now, 0.22);
+      shimmerBus.gain.setTargetAtTime(targets.shimmerGain, now, 0.28);
+      if (wetGain) wetGain.gain.setTargetAtTime(targets.wetGain, now, 0.35);
+      dragGain.gain.setTargetAtTime(targets.dragBreezeGain, now, 0.09);
+      dragBandpass.frequency.setTargetAtTime(targets.dragBandpassHz, now, 0.09);
+      if (dragPanner) dragPanner.pan.setTargetAtTime(targets.dragPan, now, 0.09);
     },
     triggerRiverChime(ndcX: number, ndcY: number) {
       if (stopped) return;
@@ -251,9 +434,123 @@ export function createAmbientGraph(context: BaseAudioContext): AmbientGraph {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.85);
 
       osc.connect(gain);
-      connectPanned(context, gain, reverbBus, ndcX * 0.72);
+      const panner = connectPanned(context, gain, reverbBus, ndcX * 0.72);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+        panner?.disconnect();
+      };
       osc.start(now);
       osc.stop(now + 1.95);
+    },
+    triggerStarTone(star: StarToneKind) {
+      if (stopped) return;
+      const nowMs = Date.now();
+      if (nowMs - lastStarToneAt < STAR_TONE_MIN_INTERVAL_MS) return;
+      lastStarToneAt = nowMs;
+      const now = context.currentTime;
+
+      if (star === 'miraA') {
+        // Warm ~108 Hz resonant bowl / low cello overtone bloom through reverb
+        const filter = context.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 420;
+        const env = context.createGain();
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.exponentialRampToValueAtTime(0.11, now + 0.14);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + 3.4);
+        filter.connect(env);
+        env.connect(reverbBus);
+        env.connect(master);
+
+        const oscs: OscillatorNode[] = [];
+        const gains: GainNode[] = [];
+        const partials: Array<{ freq: number; type: OscillatorType; gain: number }> = [
+          { freq: 108.15, type: 'sine', gain: 0.65 },
+          { freq: 162.22, type: 'sine', gain: 0.28 },
+          { freq: 216.3, type: 'triangle', gain: 0.14 },
+        ];
+        partials.forEach((p) => {
+          const osc = context.createOscillator();
+          osc.type = p.type;
+          osc.frequency.value = p.freq;
+          const g = context.createGain();
+          g.gain.value = p.gain;
+          osc.connect(g).connect(filter);
+          oscs.push(osc);
+          gains.push(g);
+        });
+        oscs[0].onended = () => {
+          oscs.forEach((o) => o.disconnect());
+          gains.forEach((g) => g.disconnect());
+          filter.disconnect();
+          env.disconnect();
+        };
+        oscs.forEach((o) => {
+          o.start(now);
+          o.stop(now + 3.5);
+        });
+        return;
+      }
+
+      if (star === 'miraB') {
+        // Crisp ~648 Hz icy sapphire glass crystalline harmonic
+        const env = context.createGain();
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.exponentialRampToValueAtTime(0.068, now + 0.025);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
+        const panner = connectPanned(context, env, reverbBus, 0.32);
+
+        const oscs: OscillatorNode[] = [];
+        const gains: GainNode[] = [];
+        for (const [freq, weight] of [
+          [648.8, 0.62],
+          [650.4, 0.36],
+          [973.2, 0.22],
+        ] as const) {
+          const osc = context.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          const g = context.createGain();
+          g.gain.value = weight;
+          osc.connect(g).connect(env);
+          oscs.push(osc);
+          gains.push(g);
+        }
+        oscs[0].onended = () => {
+          oscs.forEach((o) => o.disconnect());
+          gains.forEach((g) => g.disconnect());
+          env.disconnect();
+          panner?.disconnect();
+        };
+        oscs.forEach((o) => {
+          o.start(now);
+          o.stop(now + 2.7);
+        });
+        return;
+      }
+
+      // 'tail': airy pentatonic wind-chime shimmer arpeggio
+      const notes = [324.4, 432.5, 540.7, 648.8];
+      notes.forEach((freq, idx) => {
+        const startAt = now + idx * 0.095;
+        const osc = context.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const g = context.createGain();
+        g.gain.setValueAtTime(0.0001, startAt);
+        g.gain.exponentialRampToValueAtTime(0.036, startAt + 0.035);
+        g.gain.exponentialRampToValueAtTime(0.0001, startAt + 1.8);
+        osc.connect(g);
+        const panner = connectPanned(context, g, reverbBus, -0.55 + idx * 0.33);
+        osc.onended = () => {
+          osc.disconnect();
+          g.disconnect();
+          panner?.disconnect();
+        };
+        osc.start(startAt);
+        osc.stop(startAt + 1.9);
+      });
     },
   };
 }

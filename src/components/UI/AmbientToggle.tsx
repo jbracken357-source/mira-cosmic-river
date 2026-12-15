@@ -29,18 +29,29 @@ export default function AmbientToggle({ compact = false }: { compact?: boolean }
         phase === 'playing' ? 'text-white/70 hover:text-white/90' : 'whisper-btn'
       }`}
     >
-      {/* The dot is the sound's state, nothing else: a hollow ring when idle, a lit
-          pearl when playing, pulsing while starting, red on failure. Geometry never
-          changes, so the header does not reflow as the state moves. */}
+      {/* Fixed 7px indicator slot so geometry never reflows across phases or wraps compact bars. */}
       <span
-        aria-hidden
-        className={`w-1.5 h-1.5 rounded-full transition-colors ${
-          phase === 'playing' ? 'bg-[#f2d8a8]'
-            : phase === 'failed' ? 'bg-red-400/70'
-              : phase === 'enabling' || phase === 'pending-gesture' ? 'bg-white/50 animate-pulse'
-                : 'border border-white/30'
-        }`}
-      />
+        aria-hidden="true"
+        className="w-[7px] h-[11px] shrink-0 inline-flex items-end justify-between"
+      >
+        {phase === 'playing' ? (
+          <>
+            <span className="mira-wave-bar w-px h-full rounded-full bg-[#f2d8a8]" />
+            <span className="mira-wave-bar w-px h-full rounded-full bg-[#f2d8a8]" />
+            <span className="mira-wave-bar w-px h-full rounded-full bg-[#f2d8a8]" />
+          </>
+        ) : (
+          <span
+            className={`m-auto w-1.5 h-1.5 rounded-full transition-colors ${
+              phase === 'failed'
+                ? 'bg-red-400/70'
+                : phase === 'enabling' || phase === 'pending-gesture'
+                  ? 'bg-white/50 animate-pulse'
+                  : 'border border-white/30'
+            }`}
+          />
+        )}
+      </span>
       {label}
     </button>
   );

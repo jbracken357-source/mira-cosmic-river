@@ -4,20 +4,20 @@
 // that stands in for the scene must record which scene version it came from,
 // and must never be passed off as newer art. Ticket 11 (#29) made v1 from the
 // 01/02 art; #62 re-made it from the accepted b53ed9e scene (v2); v3 followed the
-// HDR / river-of-light pass; v4 follows the living-giant pass (#132), so the veil
-// never dissolves the old lava giant into the plasma one
-// (public/materials/entry-still-v4.SOURCE.txt has the commit,
+// HDR / river-of-light pass; v4 followed the living-giant pass (#132); v5 follows
+// the baroque cosmic river + Roche astrolabe pass (Phase 2)
+// (public/materials/entry-still-v5.SOURCE.txt has the commit,
 // epoch, and capture command). `version` is what the UI stamps into
 // data-still-source.
 import type { CSSProperties } from 'react';
 import { COLORS } from './colors';
 
 export const ENTRY_STILL = {
-  src: 'materials/entry-still-v4.jpg',
-  version: 'entry-still-v4',
+  src: 'materials/entry-still-v5.jpg',
+  version: 'entry-still-v5',
   sourceEpoch: '2026-09-12T00:00:00Z',
-  capturedOn: '2026-11-04',
-  sourceSceneCommit: '5f8c926',
+  capturedOn: '2026-12-15',
+  sourceSceneCommit: '8101eb1',
 } as const;
 
 // The one backdrop for every place the still holds the screen — the loading

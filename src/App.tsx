@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import Scene from './components/Scene/Scene';
 import { CinematicOverlay, InfoCards, ClosingMessage, SceneFallback } from './components/UI';
 import type { StarName } from './components/UI/InfoCards';
-import { useBinaryStar, useEntryReadiness, useIntentionalInput, initAmbientSound, useAmbientSound } from './hooks';
+import { useBinaryStar, useEntryReadiness, useIntentionalInput, initAmbientSound, useAmbientSound, ambientSpace } from './hooks';
 import { currentSkyState } from './lib/starClock';
 import { dailySkyCoupling } from './lib/riverLighting';
 import './App.css';
@@ -28,6 +28,7 @@ export default function App() {
   const [selectedStar, setSelectedStar] = useState<StarName | null>(null);
   const handleSelectStar = useCallback((star: StarName | null) => {
     setSelectedStar(star);
+    if (star !== null) ambientSpace.starTone(star);
     // Reading a card holds the idle takeover; the hold ends when the card closes.
     useBinaryStar.getState().setCardOpen(star !== null);
   }, []);
@@ -76,7 +77,7 @@ export default function App() {
     <>
       {sceneAvailable && (
         <SceneBoundary>
-          <Scene onSelectStar={handleSelectStar} />
+          <Scene onSelectStar={handleSelectStar} selectedStar={selectedStar} />
         </SceneBoundary>
       )}
       <div

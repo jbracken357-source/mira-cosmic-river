@@ -56,9 +56,11 @@ import DeepSpaceGalaxies from './DeepSpaceGalaxies';
 import BowShock from './BowShock';
 import PointerWake from './PointerWake';
 import GlowShell from './GlowShell';
+import CelestialAstrolabe from './CelestialAstrolabe';
 
 interface SceneProps {
   onSelectStar: (star: StarName | null) => void;
+  selectedStar: StarName | null;
 }
 
 type OrbitControlsImpl = React.ElementRef<typeof DreiOrbitControls>;
@@ -97,12 +99,14 @@ function screenPercent(anchor: THREE.Object3D, camera: THREE.Camera, vec: THREE.
 
 function SceneContent({
   onSelectStar,
+  selectedStar,
   reduceMotion,
   tier,
   governor,
   onTierChange,
 }: {
   onSelectStar: (star: StarName | null) => void;
+  selectedStar: StarName | null;
   reduceMotion: boolean;
   tier: QualityTier;
   governor: { enabled: boolean; config: GovernorConfig };
@@ -151,6 +155,38 @@ function SceneContent({
   // 悬停手形 (#112): how many click targets sit under the pointer right now —
   // over/out notes maintain it, the frame loop reads it.
   const hoverCountRef = useRef(0);
+  const hoveredStarRef = useRef<StarName | null>(null);
+  const orbitOriginRef = useRef<[number, number, number]>([0, 0, 0]);
+  const parallaxGroupRef = useRef<THREE.Group>(null);
+  const parallaxTargetRef = useRef({ x: 0, y: 0 });
+  const isDraggingRef = useRef(false);
+
+  useEffect(() => {
+    if (capture.active || reduceMotion || typeof window === 'undefined') {
+      parallaxTargetRef.current.x = 0;
+      parallaxTargetRef.current.y = 0;
+      return;
+    }
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' || e.buttons !== 0) return;
+      const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+      parallaxTargetRef.current.x = Math.max(-1, Math.min(1, nx));
+      parallaxTargetRef.current.y = Math.max(-1, Math.min(1, ny));
+    };
+    const onReset = () => {
+      parallaxTargetRef.current.x = 0;
+      parallaxTargetRef.current.y = 0;
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerleave', onReset);
+    window.addEventListener('blur', onReset);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerleave', onReset);
+      window.removeEventListener('blur', onReset);
+    };
+  }, [capture.active, reduceMotion]);
   // 共同前行 (#86): the pair's shared ride along the tail's heading. The phase is
   // a scene clock like the orbit's — it only runs in free viewing, pauses with the
   // scene, resumes from the held phase, and parks under reduced motion / capture.
@@ -203,6 +239,10 @@ function SceneContent({
     [],
   );
   const ambientLookRef = useRef(new THREE.Vector3());
+  const ambientOffsetRef = useRef(new THREE.Vector3());
+  const prevSphericalRef = useRef<{ theta: number; phi: number; radius: number } | null>(null);
+  const dragVelRef = useRef(0);
+  const dragPanRef = useRef(0);
   const firstFrameMarkedRef = useRef(false);
   // Quality governor (#26): the state lives outside React — it is fed every frame
   // and only its rare "change" verdicts surface, through onTierChange. It begins
@@ -459,6 +499,7 @@ function SceneContent({
     }
     const journey = sharedJourney(journeyPhaseRef.current, heading);
     journeyGroupRef.current?.position.set(journey.base[0], journey.base[1], journey.base[2]);
+    orbitOriginRef.current = journey.companion;
     const newPositions = calculateOrbitalPosition(timeRef.current, PHYSICS.ORBIT);
     const primary: [number, number, number] = [
       journey.primary[0] + newPositions.primary[0],
@@ -471,6 +512,22 @@ function SceneContent({
       journey.companion[2] + newPositions.companion[2],
     ];
     positionsRef.current = { primary, companion };
+
+    // Silky free-view pointer parallax sway: gentle world-container micro-tilt that
+    // preserves camera.position (never disturbing cameraAwayFromMainView) and zeroes
+    // cleanly in capture, reduced motion, cinematic playback, epilogue, or dragging.
+    if (parallaxGroupRef.current) {
+      if (capture.active || reduceMotion) {
+        parallaxGroupRef.current.rotation.set(0, 0, 0);
+      } else {
+        const allowSway = introComplete && !store.epilogueVisible && !isDraggingRef.current;
+        const targetYaw = allowSway ? -parallaxTargetRef.current.x * 0.052 : 0;
+        const targetPitch = allowSway ? parallaxTargetRef.current.y * 0.032 : 0;
+        const damp = 1 - Math.exp(-Math.min(delta, 0.05) * 3.8);
+        parallaxGroupRef.current.rotation.y += (targetYaw - parallaxGroupRef.current.rotation.y) * damp;
+        parallaxGroupRef.current.rotation.x += (targetPitch - parallaxGroupRef.current.rotation.x) * damp;
+      }
+    }
 
     // Both stars move every frame now, so they are positioned imperatively rather
     // than through props: prop values are only re-applied on re-render, which stops
@@ -501,13 +558,44 @@ function SceneContent({
       miraBTargetRef.current.scale.setScalar(touchScale);
     }
 
-    // Ambient sound (#22): distance, Mira A's live ~8s heartbeat, and tonight's
-    // cycle brightness feed the stereo reverb soundscape imperatively.
-    ambientSpace.distance = camera.position.distanceTo(
-      orbitControlsRef.current?.target ?? ambientLookRef.current.set(...CAMERA.EXPLORE.lookAt),
-    );
+    // Ambient sound (#22 + Phase 2 narrative): distance, Mira A's live ~8s heartbeat,
+    // tonight's cycle brightness, 15s opening score, orbital drag Doppler breeze, and
+    // epilogue hush feed the stereo reverb soundscape imperatively.
+    const orbitTarget = orbitControlsRef.current?.target ?? ambientLookRef.current.set(...CAMERA.EXPLORE.lookAt);
+    ambientSpace.distance = camera.position.distanceTo(orbitTarget);
     ambientSpace.heartbeat = Math.sin(timeRef.current * (PULSE_RATE / 0.08)) * 0.5 + 0.5;
     ambientSpace.brightness = store.sky.brightness;
+    ambientSpace.openingTimeSec = introComplete ? null : gateOpen ? cinematicElapsedRef.current : 0;
+    ambientSpace.bridgeReveal01 = Math.max(0, Math.min(1, bridgeRevealRef.current / BRIDGE_REVEAL_FULL));
+    ambientSpace.riverReveal01 = Math.max(0, Math.min(1, tailRevealRef.current / TAIL_REVEAL_FULL));
+    ambientSpace.epilogueActive = store.epilogueText || store.epilogueVisible;
+
+    const dt = Math.max(0.008, Math.min(delta, 0.05));
+    if (introComplete && !capture.active && !reduceMotion && orbit && flight.pose === null && !control.epilogueCamera) {
+      ambientOffsetRef.current.copy(camera.position).sub(orbit.target);
+      const radius = Math.max(0.1, ambientOffsetRef.current.length());
+      const theta = Math.atan2(ambientOffsetRef.current.x, ambientOffsetRef.current.z);
+      const phi = Math.acos(Math.max(-1, Math.min(1, ambientOffsetRef.current.y / radius)));
+      if (prevSphericalRef.current) {
+        const dTheta = ((theta - prevSphericalRef.current.theta + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        const dPhi = phi - prevSphericalRef.current.phi;
+        const dR = (radius - prevSphericalRef.current.radius) / radius;
+        const speed = Math.hypot(dTheta, dPhi, dR * 0.5) / dt;
+        const rawVel = Math.max(0, Math.min(1, (speed - 0.06) / 1.8));
+        const rate = rawVel > dragVelRef.current ? 10 : 4.5;
+        dragVelRef.current += (rawVel - dragVelRef.current) * (1 - Math.exp(-dt * rate));
+        const targetPan = Math.max(-0.85, Math.min(0.85, (dTheta / dt) * 0.65));
+        dragPanRef.current += (targetPan - dragPanRef.current) * (1 - Math.exp(-dt * 8));
+      }
+      prevSphericalRef.current = { theta, phi, radius };
+    } else {
+      prevSphericalRef.current = null;
+      dragVelRef.current *= Math.exp(-dt * 6);
+      if (dragVelRef.current < 0.002) dragVelRef.current = 0;
+      dragPanRef.current *= Math.exp(-dt * 6);
+    }
+    ambientSpace.dragVelocity01 = dragVelRef.current;
+    ambientSpace.dragPan = dragPanRef.current;
 
     // Quality governor (#26): feed the frame time and act on change verdicts only.
     // Capture mode parks every clock at a fixed phase, so its frames say nothing
@@ -593,8 +681,13 @@ function SceneContent({
   // tracks the phase instead of the event stream — a pointer that sat on a star
   // through the 完整开场 gets the hand the moment 自由观看 begins, and a replay
   // takes it back without waiting for a move.
-  const noteHover = (over: boolean) => () => {
+  const noteHover = (star: StarName, over: boolean) => () => {
     hoverCountRef.current = Math.max(0, hoverCountRef.current + (over ? 1 : -1));
+    if (over) {
+      hoveredStarRef.current = star;
+    } else if (hoveredStarRef.current === star) {
+      hoveredStarRef.current = null;
+    }
   };
 
   return (
@@ -602,6 +695,7 @@ function SceneContent({
       {/* Portrait stands farther down the tail, so the haze has to reach that far
           or the river fades out just as the scale of it should read. */}
       <fog attach="fog" args={[COLORS.VOID_BLACK, portrait ? 20 : 15, portrait ? 80 : 50]} />
+      <group ref={parallaxGroupRef}>
       <group rotation-z={portrait ? PORTRAIT_TILT : 0}>
       {/* The sky stays home: deep galactic dome, stars, and distant spiral galaxies. */}
       {tier !== 'low' && <CosmicBackdrop />}
@@ -631,8 +725,8 @@ function SceneContent({
             drag ending on a star must not fall through to the background's deselect. */}
         <mesh
           userData={{ starName: 'miraA' }}
-          onPointerOver={noteHover(true)}
-          onPointerOut={noteHover(false)}
+          onPointerOver={noteHover('miraA', true)}
+          onPointerOut={noteHover('miraA', false)}
           onClick={(e) => {
             e.stopPropagation();
             if (e.delta > DRAG_NOT_CLICK_PX) return;
@@ -658,8 +752,8 @@ function SceneContent({
       <mesh
         ref={miraBTargetRef}
         userData={{ starName: 'miraB' }}
-        onPointerOver={noteHover(true)}
-        onPointerOut={noteHover(false)}
+        onPointerOver={noteHover('miraB', true)}
+        onPointerOut={noteHover('miraB', false)}
         onClick={(e) => {
           e.stopPropagation();
           if (e.delta > DRAG_NOT_CLICK_PX) return;
@@ -677,6 +771,17 @@ function SceneContent({
         turbulence={0.3}
         bridgeRevealRef={bridgeRevealRef}
       />
+
+      {/* Baroque Roche-lobe astrolabe & Keplerian orbital chart */}
+      {tier !== 'low' && (
+        <CelestialAstrolabe
+          positionsRef={positionsRef}
+          orbitOriginRef={orbitOriginRef}
+          bridgeRevealRef={bridgeRevealRef}
+          hoveredStarRef={hoveredStarRef}
+          selectedStar={selectedStar}
+        />
+      )}
 
       {/* Supersonic bow shock shell wrapping Mira A's leading edge and sweeping into the root */}
       {tier !== 'low' && (
@@ -705,8 +810,8 @@ function SceneContent({
         ref={tailTargetRef}
         position={occupancy.click.position}
         userData={{ starName: 'tail' }}
-        onPointerOver={noteHover(true)}
-        onPointerOut={noteHover(false)}
+        onPointerOver={noteHover('tail', true)}
+        onPointerOut={noteHover('tail', false)}
         onClick={(e) => {
           e.stopPropagation();
           if (e.delta > DRAG_NOT_CLICK_PX) return;
@@ -757,6 +862,7 @@ function SceneContent({
       </mesh>
 
       </group>
+      </group>
       {/* Interactive 3D stardust pointer wake & gravitational click ripple */}
       {tier !== 'low' && <PointerWake />}
       {/* Orbit controls (disabled during cinematic). The idle advance is driven per
@@ -768,8 +874,12 @@ function SceneContent({
           // OrbitControls updates before the frame loop runs, so the cancel has to
           // be synchronous — the input-sequence check alone would let the flight
           // fight the viewer's first pointer move for one frame.
+          isDraggingRef.current = true;
           flightRef.current = cancelReturnFlight(flightRef.current);
           useBinaryStar.getState().noteIntentionalInput();
+        }}
+        onEnd={() => {
+          isDraggingRef.current = false;
         }}
         enablePan={false}
         enableRotate
@@ -839,7 +949,7 @@ function noteEntryMark(canvas: HTMLCanvasElement, key: 'contextCreatedMs' | 'fir
   }
 }
 
-export default function Scene({ onSelectStar }: SceneProps) {
+export default function Scene({ onSelectStar, selectedStar }: SceneProps) {
   const CAMERA = isTallFrame(window.innerWidth, window.innerHeight) ? PORTRAIT_CAMERA : LANDSCAPE_CAMERA;
   // The governor's opening tier is the detected one, unless a dev ?quality-start=
   // asks otherwise; an explicit ?quality= pin keeps the governor off, so the tier
@@ -952,9 +1062,33 @@ export default function Scene({ onSelectStar }: SceneProps) {
           }}
         >
           <div className="absolute inset-0 bg-black/60" />
-          <p className="relative text-white/55 text-sm font-extralight tracking-[0.25em]">
-            {TRANSLATIONS[language].loading}
-          </p>
+          <div className="relative flex flex-col items-center gap-3.5">
+            <svg
+              aria-hidden="true"
+              width="36"
+              height="36"
+              viewBox="0 0 36 36"
+              className="mira-star-glint overflow-visible"
+            >
+              <defs>
+                <radialGradient id="mira-loading-halo" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="#fff4d6" stopOpacity="0.85" />
+                  <stop offset="45%" stopColor="#f5c070" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#f5c070" stopOpacity="0" />
+                </radialGradient>
+              </defs>
+              <circle cx="18" cy="18" r="14" fill="url(#mira-loading-halo)" />
+              <path
+                d="M18 3 L19.1 16.9 L33 18 L19.1 19.1 L18 33 L16.9 19.1 L3 18 L16.9 16.9 Z"
+                fill="#fef3c7"
+                fillOpacity="0.88"
+              />
+              <circle cx="18" cy="18" r="1.8" fill="#ffffff" />
+            </svg>
+            <p className="text-white/62 text-sm font-extralight tracking-[0.25em]">
+              {TRANSLATIONS[language].loading}
+            </p>
+          </div>
         </div>
       )}
     <Canvas
@@ -991,6 +1125,7 @@ export default function Scene({ onSelectStar }: SceneProps) {
 
       <SceneContent
         onSelectStar={onSelectStar}
+        selectedStar={selectedStar}
         reduceMotion={reduceMotion}
         tier={tier}
         governor={{ enabled: setup.enabled, config: setup.config }}

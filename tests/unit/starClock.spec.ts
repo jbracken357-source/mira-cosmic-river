@@ -11,6 +11,8 @@ import {
   phaseDirection,
   phaseReadout,
   milestoneStorageKey,
+  pulsationBrightnessAt,
+  pulsationCycleDay,
 } from '../../src/lib/starClock';
 import type { SkyState } from '../../src/lib/starClock';
 
@@ -205,5 +207,16 @@ test.describe('phase readout', () => {
     expect(milestoneStorageKey('minimum', skyStateAt(new Date(MINIMUM_EPOCH_MS)))).toBe(
       'mira:milestone:minimum:0',
     );
+  });
+
+  test('pulsationBrightnessAt and pulsationCycleDay wrap cleanly and match skyStateAt', () => {
+    expect(pulsationBrightnessAt(0)).toBeCloseTo(1, 6);
+    expect(pulsationBrightnessAt(1)).toBeCloseTo(1, 6);
+    const atMax = skyStateAt(new Date(MIRA_MAXIMUM_EPOCH_MS));
+    expect(pulsationCycleDay(atMax)).toBe(1);
+    const atMin = skyStateAt(new Date(MINIMUM_EPOCH_MS));
+    expect(pulsationBrightnessAt(atMin.pulsationPhase)).toBeCloseTo(atMin.brightness, 10);
+    expect(pulsationCycleDay(atMin)).toBeGreaterThan(220);
+    expect(pulsationCycleDay(atMin)).toBeLessThanOrEqual(332);
   });
 });

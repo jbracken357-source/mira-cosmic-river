@@ -25,22 +25,32 @@ import {
 } from '../lib/ambientPreference';
 import type { AmbientEffect, AmbientEvent, AmbientFailure, AmbientPhase } from '../lib/ambientPreference';
 import { AMBIENT_BASE_LEVEL, createAmbientGraph } from '../lib/ambientGraph';
-import type { AmbientGraph } from '../lib/ambientGraph';
+import type { AmbientGraph, StarToneKind } from '../lib/ambientGraph';
 
 const FADE_SECONDS = 0.8;
-const TONE_POLL_MS = 400;
+const TONE_POLL_MS = 120;
 
-// Camera distance, Mira A's live pulsation heartbeat, and tonight's brightness are
-// written imperatively from Scene's useFrame (plain writes, zero React churn). The
-// tone poll reads them a few times a second, and cursor sweeps over the river can
-// ask for a subtle crystalline overtone when playback is active.
+// Camera distance, Mira A's live pulsation heartbeat, tonight's brightness, opening
+// score phase, orbital drag velocity, and epilogue state are written imperatively from
+// Scene's useFrame (zero React churn).
 export const ambientSpace = {
   distance: 20,
   heartbeat: 0.5,
   brightness: 0.5,
+  openingTimeSec: null as number | null,
+  bridgeReveal01: 1,
+  riverReveal01: 1,
+  dragVelocity01: 0,
+  dragPan: 0,
+  epilogueActive: false,
   chime(ndcX: number, ndcY: number) {
     if (machine.phase === 'playing' && !machine.backgrounded && graph) {
       graph.triggerRiverChime(ndcX, ndcY);
+    }
+  },
+  starTone(star: StarToneKind) {
+    if (machine.phase === 'playing' && !machine.backgrounded && graph) {
+      graph.triggerStarTone(star);
     }
   },
 };
@@ -116,6 +126,19 @@ function fadeInGraph() {
   const tone = distanceTone(ambientSpace.distance);
   graph.setTone(tone);
   graph.setPulse(ambientSpace.heartbeat, ambientSpace.brightness);
+  graph.setNarrative(
+    {
+      openingTimeSec: ambientSpace.openingTimeSec,
+      bridgeReveal01: ambientSpace.bridgeReveal01,
+      riverReveal01: ambientSpace.riverReveal01,
+      dragVelocity01: ambientSpace.dragVelocity01,
+      dragPan: ambientSpace.dragPan,
+      epilogueActive: ambientSpace.epilogueActive,
+    },
+    tone.cutoffHz,
+    ambientSpace.heartbeat,
+    ambientSpace.brightness,
+  );
   graph.master.gain.setTargetAtTime(AMBIENT_BASE_LEVEL * tone.gain, audioContext.currentTime, FADE_SECONDS / 3);
 }
 
