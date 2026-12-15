@@ -68,6 +68,27 @@ function bowedPath(close: readonly number[], mid: readonly number[], far: readon
 export const TAIL_GLIMMER = 0.15;
 export const TAIL_EMERGING = TAIL_GLIMMER * 2;
 export const TAIL_FULL_OPACITY = 0.85;
+export const TAIL_REVEAL_FULL = 1.5;
+export const BRIDGE_REVEAL_FULL = 1.2;
+
+// Wavefront reveal during the 15s opening: light surges outward from the root (t=0)
+// to the far end (t=1) instead of fading the whole river uniformly. Reduced motion
+// and explore mode hold the wave fully open.
+export function openingRevealFront(t: number, reduceMotion: boolean): number {
+  if (reduceMotion || t >= CINEMATIC.TAIL_FULL) return TAIL_REVEAL_FULL;
+  if (t <= CINEMATIC.TAIL_FORMING_START) return 0;
+  const k = clamp01((t - CINEMATIC.TAIL_FORMING_START) / (CINEMATIC.TAIL_FULL - CINEMATIC.TAIL_FORMING_START));
+  return easeInOutCubic(k) * 1.35;
+}
+
+// L1 tidal plasma bridge ignition during the hold beat (1.6s -> 3.8s): the first
+// golden-blue plasma tendril reaches across the gap from Mira A to Mira B before
+// the camera pulls back to reveal the cosmic river.
+export function openingBridgeReveal(t: number, reduceMotion: boolean): number {
+  if (reduceMotion || t >= CINEMATIC.PULL_BACK_START) return BRIDGE_REVEAL_FULL;
+  if (t <= 1.6) return 0;
+  return easeInOutCubic(clamp01((t - 1.6) / 2.2)) * BRIDGE_REVEAL_FULL;
+}
 
 function tailRamp(t: number): number {
   if (t < CINEMATIC.TAIL_FORMING_START) return 0;

@@ -1,14 +1,17 @@
 import { useRef, useMemo, useEffect } from 'react';
+import type { MutableRefObject } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MiraA_Shader } from '../../shaders/miraA';
 import { MIRA_A_ATMOSPHERE, MIRA_A_PULSE_AMPLITUDE } from '../../lib/binaryLighting';
 import { COLORS } from '../../constants';
+import type { OrbitPositions } from '../../types';
 import { useBinaryStar, useEntryReadiness } from '../../hooks';
 import { advanceTime, parkedFade } from '../../lib/captureMode';
 import { materialFade } from '../../lib/entryReadiness';
 import GlowShell from './GlowShell';
+import SolarProminences from './SolarProminences';
 
 interface MiraAProps {
   position: [number, number, number];
@@ -18,14 +21,17 @@ interface MiraAProps {
   // The governed tier's giantStrands (qualityBudget): the plasma strands cost five
   // simplex reads per fragment, so the low tier keeps the plain convection.
   strands?: boolean;
+  positionsRef?: MutableRefObject<OrbitPositions>;
 }
 
-export default function MiraA({ position, radius, turbulence, segments = 64, strands = true }: MiraAProps) {
+export default function MiraA({ position, radius, turbulence, segments = 64, strands = true, positionsRef }: MiraAProps) {
   const meshRef = useRef<THREE.Mesh>(null);
   const materialRef = useRef<THREE.ShaderMaterial>(null);
   const innerAtmosphereRef = useRef<THREE.ShaderMaterial>(null);
   const outerAtmosphereRef = useRef<THREE.ShaderMaterial>(null);
   const timeRef = useRef(0);
+  const companionDirRef = useRef(new THREE.Vector3(1, 0, 0));
+  const invQuatRef = useRef(new THREE.Quaternion());
   // When the surface map bound, for the arrival fade (#62). Null until then; the
   // frame loop ramps uSurfaceReady from the stamp.
   const surfaceBoundAtRef = useRef<number | null>(null);
@@ -99,6 +105,21 @@ export default function MiraA({ position, radius, turbulence, segments = 64, str
     if (meshRef.current) {
       meshRef.current.rotation.y = time * 0.02;
       meshRef.current.rotation.z = time * 0.01;
+      // Rotate live A->B vector into the sphere's local space for tidal bulge + cool blush.
+      if (positionsRef?.current && materialRef.current) {
+        const { primary, companion } = positionsRef.current;
+        companionDirRef.current.set(
+          companion[0] - primary[0],
+          companion[1] - primary[1],
+          companion[2] - primary[2],
+        );
+        if (companionDirRef.current.lengthSq() > 1e-6) {
+          companionDirRef.current.normalize();
+          invQuatRef.current.copy(meshRef.current.quaternion).invert();
+          companionDirRef.current.applyQuaternion(invQuatRef.current);
+          materialRef.current.uniforms.uCompanionDir.value.copy(companionDirRef.current);
+        }
+      }
     }
   });
 
@@ -118,6 +139,9 @@ export default function MiraA({ position, radius, turbulence, segments = 64, str
           uniforms={uniforms}
         />
       </mesh>
+
+      {/* 3D magnetic solar prominence loops erupting off the photosphere limb */}
+      {strands && <SolarProminences radius={radius} />}
 
       {/* Atmosphere, as two shells a viewer reads as one volume: a dense layer hugging the
           photosphere and a wide thin haze that gives the star its reach on screen. Both breathe
@@ -141,14 +165,6 @@ export default function MiraA({ position, radius, turbulence, segments = 64, str
         falloff={MIRA_A_ATMOSPHERE.outer.falloff}
         fibers={MIRA_A_ATMOSPHERE.outer.fibers}
         pulseAmp={MIRA_A_PULSE_AMPLITUDE}
-      />
-
-      {/* Point light for scene illumination */}
-      <pointLight
-        color={colors.colorCore}
-        intensity={10 + turbulence * 5}
-        distance={15}
-        decay={2}
       />
     </group>
   );

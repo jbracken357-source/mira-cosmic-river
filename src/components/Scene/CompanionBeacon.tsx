@@ -26,11 +26,16 @@ const fragmentShader = `
   uniform vec3 uColor;
   uniform float uIntensity;
   void main() {
-    float x = clamp(length(gl_PointCoord - 0.5) * 2.0, 0.0, 1.0);
+    vec2 p = gl_PointCoord - 0.5;
+    float x = clamp(length(p) * 2.0, 0.0, 1.0);
     float core = exp(-x * x * 60.0);
     float halo = 0.22 / (1.0 + x * x * 40.0);
     float profile = (core + halo) * (1.0 - smoothstep(0.7, 1.0, x));
-    gl_FragColor = vec4(uColor * uIntensity * profile, 1.0);
+    // Delicate sapphire 4-point optical diffraction glint so Mira B reads like a jewel.
+    float glintEdge = 1.0 - smoothstep(0.35, 0.49, length(p));
+    float glint = (exp(-abs(p.y) * 58.0) * exp(-abs(p.x) * 6.5)
+                 + exp(-abs(p.x) * 58.0) * exp(-abs(p.y) * 6.5)) * 0.48 * glintEdge;
+    gl_FragColor = vec4(uColor * uIntensity * (profile + glint), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

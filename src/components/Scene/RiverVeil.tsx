@@ -9,7 +9,7 @@ import { useEntryReadiness } from '../../hooks';
 import { materialFade } from '../../lib/entryReadiness';
 import { qualityBudget } from '../../lib/qualityBudget';
 import { veilRibbon, veilSide, VEIL_FAR_SPAN, PORTRAIT_VEIL_FAR_SPAN } from '../../lib/tailPath';
-import { advanceTime, parkedFade } from '../../lib/captureMode';
+import { advanceTime, captureMode, parkedFade } from '../../lib/captureMode';
 import {
   MIRA_A_REACH,
   MIRA_B_REACH,
@@ -20,6 +20,7 @@ import {
   veilLayerWeight,
 } from '../../lib/riverLighting';
 import type { DailySkyCoupling } from '../../lib/riverLighting';
+import { WAKE_TRAIL_POINTS, pointerWake } from '../../lib/pointerWake';
 
 const vertexShader = `
   attribute vec3 aTangent;
@@ -27,6 +28,7 @@ const vertexShader = `
   varying vec2 vUv;
   varying vec3 vWorldPos;
   varying float vFacing;
+  varying vec2 vNdc;
   void main() {
     vUv = uv;
     vWorldPos = (modelMatrix * vec4(position, 1.)).xyz;
@@ -34,18 +36,18 @@ const vertexShader = `
     vec3 tangent = normalize(mat3(modelViewMatrix) * aTangent);
     vec3 side = cross(normalize(-center.xyz), tangent);
     float sideLength = length(side);
-    // sin of the angle between the sight-line and the ribbon's run: near zero the
-    // camera looks down the ribbon and the billboard collapses into a thin card
-    // whose straight edges show (side views of the root). The fragment fades it.
     vFacing = sideLength;
     side = sideLength > .001 ? side / sideLength : vec3(1., 0., 0.);
-    // Each curved centerline lives in 3D. Only its cross-section faces the viewer,
-    // avoiding edge-on cards without restricting the existing orbit controls.
     center.xyz += side * aSide;
     gl_Position = projectionMatrix * center;
+    vNdc = gl_Position.xy / max(gl_Position.w, .001);
   }
 `;
 
+// Baroque-ordered cosmic river shader: fuses the density & flow maps with procedural
+// multi-octave ridged-fBM turbulent silk, Kelvin-Helmholtz curl eddies, volumetric
+// dark dust absorption, full-length braided pearl-gold luminous veins, 332-day
+// pulsation dust-shell harmonics, and multi-point interactive cursor wake ripples.
 const fragmentShader = `
   uniform sampler2D uMap;
   uniform sampler2D uFlow;
@@ -61,14 +63,19 @@ const fragmentShader = `
   uniform vec3 uColor;
   uniform vec3 uMiraBPos;
   uniform vec3 uMiraAPos;
-  uniform vec3 uReach;  // x: Mira A reach, y: Mira B reach, z: Mira B gain
+  uniform vec3 uReach;
   uniform vec3 uColorGold;
   uniform float uSkyGain;
   uniform float uSkyWarmth;
   uniform float uSparkle;
+  uniform float uSkyPhase;
+  uniform float uRevealFront;
+  uniform vec3 uTrail[${WAKE_TRAIL_POINTS}]; // xy = ndc, z = strength
+  uniform vec4 uRipple; // xy = ndc, z = age, w = strength
   varying vec2 vUv;
   varying vec3 vWorldPos;
   varying float vFacing;
+  varying vec2 vNdc;
 
   // Mirrors starLightFalloff in src/lib/riverLighting.ts.
   float starLightFalloff(float dist, float reach) {
@@ -76,123 +83,215 @@ const fragmentShader = `
     return 1.0 / (1.0 + x * x);
   }
 
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * .1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3. - 2. * f);
+    return mix(
+      mix(hash12(i), hash12(i + vec2(1., 0.)), u.x),
+      mix(hash12(i + vec2(0., 1.)), hash12(i + vec2(1., 1.)), u.x),
+      u.y
+    );
+  }
+
+  const mat2 ROT2 = mat2(.8, -.6, .6, .8);
+
+  float ridgedSilk(vec2 p) {
+    float sum = 0.;
+    float amp = .54;
+    float weight = 1.;
+    for (int i = 0; i < 4; i++) {
+      float n = 1. - abs(vnoise(p) * 2. - 1.);
+      n = n * n * weight;
+      weight = clamp(n * 1.85, .22, 1.);
+      sum += n * amp;
+      p = ROT2 * p * 2.1 + vec2(11.7, 23.1);
+      amp *= .48;
+    }
+    return sum;
+  }
+
+  float cloudFbm(vec2 p) {
+    float sum = 0.;
+    float amp = .52;
+    for (int i = 0; i < 3; i++) {
+      sum += vnoise(p) * amp;
+      p = ROT2 * p * 2.04 + vec2(7.3, 19.4);
+      amp *= .48;
+    }
+    return sum;
+  }
+
   void main() {
-    vec2 uv = (vUv - .5) * uUvScale + .5 + uUvOffset;
-    uv.y += sin(uv.x * 12. + uTime * .16 + uLayer) * .016;
-    uv.x += sin(uTime * .08 + uLayer) * .012;
-    float primary = texture2D(uMap, uv).r;
-    vec2 secondaryUv = uv * vec2(.73, 1.31) + vec2(uLayer * .137, uLayer * .071);
+    float riverT = 1. - vUv.x; // 0 at root -> 1 at far end
+    vec2 baseUv = (vUv - .5) * uUvScale + .5 + uUvOffset;
+
+    // Multi-point interactive cursor wake: sweeps carve swirling Kelvin-Helmholtz
+    // eddies and warm golden luminance directly along the cursor's trajectory.
+    vec2 wakeDisp = vec2(0.);
+    float wakeGlow = 0.;
+    for (int i = 0; i < ${WAKE_TRAIL_POINTS}; i++) {
+      vec3 tp = uTrail[i];
+      if (tp.z > .005) {
+        vec2 d = vNdc - tp.xy;
+        float dist2 = dot(d, d);
+        float influence = exp(-dist2 * 14.5) * tp.z;
+        vec2 curl = vec2(-d.y, d.x) / (sqrt(dist2) + .06);
+        wakeDisp += (curl * .062 + d * .025) * influence;
+        wakeGlow += influence * .52;
+      }
+    }
+    // Expanding gravitational ring ripple on click/tap.
+    if (uRipple.w > .005) {
+      vec2 rd = vNdc - uRipple.xy;
+      float rDist = length(rd);
+      float ringRadius = uRipple.z * .52;
+      float ringWave = exp(-pow((rDist - ringRadius) / .085, 2.)) * uRipple.w;
+      wakeDisp += normalize(rd + vec2(.0001)) * ringWave * .055;
+      wakeGlow += ringWave * .75;
+    }
+    baseUv += wakeDisp;
+
+    // Dual-phase continuous advection: gas streams monotonically tail-ward (zero seam).
+    float advectPh1 = fract(uTime * .034 + uLayer * .173);
+    float advectPh2 = fract(advectPh1 + .5);
+    float advectBlend = abs(advectPh1 * 2. - 1.);
+
+    vec2 uv1 = baseUv + vec2(advectPh1 * .46, sin(baseUv.x * 11. + uTime * .16 + uLayer) * .018);
+    vec2 uv2 = baseUv + vec2(advectPh2 * .46, sin(baseUv.x * 11. + uTime * .16 + uLayer + 3.14159) * .018);
+    float primary = mix(texture2D(uMap, uv1).r, texture2D(uMap, uv2).r, advectBlend);
+
+    vec2 secondaryUv = baseUv * vec2(.73, 1.31) + vec2(uLayer * .137 + uTime * .016, uLayer * .071);
     float secondary = texture2D(uMap, secondaryUv).r;
     float density = primary * .68 + secondary * .32;
     float smoke = density;
-    // A blurred read of the same smoke: what this point's neighbourhood looks like.
-    // Where the sharp density stands above it, the fragment sits on the lit edge of a
-    // flow — the gilded rim the target art traces along the ridges. One more texture
-    // read, so it rides the flow detail's tier gate; volume ribbons only, since on the
-    // narrow additive accents a lit edge is a single gold wire.
+
+    // Procedural baroque silk filaments & volumetric dark dust lanes (high/mid tiers).
     float rim = 0.;
+    float darkDust = 0.;
+    float procSilk = 0.;
+    float procFine = 0.;
 #ifdef VEIL_FLOW
-    float soft = texture2D(uMap, uv, 3.).r;
-    rim = smoothstep(.04, .2, primary - soft) * (1. - uAccent);
+    float soft = mix(texture2D(uMap, uv1, 3.).r, texture2D(uMap, uv2, 3.).r, advectBlend);
+    rim = smoothstep(.03, .16, primary - soft) * (1. - uAccent);
+
+    // Dual-phase domain-warped procedural ridged silk flowing smoothly down the wake.
+    vec2 flowBase = vec2(riverT * 4.4, (vUv.y - .5) * 3.1 + (uLayer - 3.5) * .28) + wakeDisp * 4.2;
+    vec2 fp1 = flowBase - vec2(advectPh1 * 2.2, 0.);
+    vec2 fp2 = flowBase - vec2(advectPh2 * 2.2, 0.);
+    vec2 warp1 = vec2(vnoise(fp1 * 1.25 + vec2(0., 3.1)), vnoise(fp1 * 1.25 + vec2(5.2, 1.4))) - .5;
+    vec2 warp2 = vec2(vnoise(fp2 * 1.25 + vec2(0., 3.1)), vnoise(fp2 * 1.25 + vec2(5.2, 1.4))) - .5;
+    float silk1 = ridgedSilk(fp1 * 1.35 + warp1 * 1.55);
+    float silk2 = ridgedSilk(fp2 * 1.35 + warp2 * 1.55);
+    procSilk = mix(silk1, silk2, advectBlend);
+    procFine = ridgedSilk(flowBase * 2.35 - vec2(uTime * .09, 0.) + warp1 * 1.1);
+
+    // Sculptural dark absorbing dust folds contrasting against glowing silk crests.
+    float dCloud1 = cloudFbm(fp1 * 1.65 - warp1 * 1.2 + vec2(2.7, -4.1));
+    float dCloud2 = cloudFbm(fp2 * 1.65 - warp2 * 1.2 + vec2(2.7, -4.1));
+    float darkField = mix(dCloud1, dCloud2, advectBlend);
+    darkDust = smoothstep(.42, .80, darkField) * (1. - smoothstep(.45, .88, procSilk)) * (1. - uAccent);
 #endif
 
-    // A long, gently wandering lane makes the brightest material follow the tail instead
-    // of tracing every closed eddy in the source image as a luminous ring.
+    // Ordered braided double-helix harmonic lanes running the full 13-light-year length.
     float laneCenter = .5 + sin(vUv.x * 8. + uLayer * 1.7 + uTime * .1) * .12;
     float lane = exp(-pow((vUv.y - laneCenter) / .19, 2.));
+    float braidA = .5 + sin(riverT * 11.5 - uTime * .28 + uLayer * .55) * .14;
+    float braidB = .5 + sin(riverT * 8.2 + 2.1 - uTime * .21 - uLayer * .42) * .18;
+    float harmonicSpine = max(
+      exp(-pow((vUv.y - braidA) / .12, 2.)),
+      exp(-pow((vUv.y - braidB) / .14, 2.)) * .78
+    );
 
-    // The flow map: long threads running WITH the river (the density image above is
-    // smoke — volume and eddies, but no direction). It rides the lane's wander so its
-    // brightest thread is the lane's own centre, each ribbon offsets it a little so the
-    // stack braids instead of repeating, and it only ever adds threads (max), never
-    // carves the smoke. Optional like the companion map: until it binds, it adds nothing.
-    // Volume ribbons only: on the narrow pearl accents the brightest thread became a
-    // single lit wire across the frame.
     float threads = 0.;
 #ifdef VEIL_FLOW
     vec2 flowUv = vec2(vUv.x, (vUv.y - laneCenter) * ${FLOW_SPREAD.toFixed(3)} + .5 + (uLayer - 4.) * .021);
     flowUv.y += sin(vUv.x * 5.3 + uLayer * 2.3 + uTime * .07) * .018;
     float flow = texture2D(uFlow, flowUv).r * uFlowReady;
-    // The squeeze and the wander push flowUv.y past the image: clamp-to-edge would
-    // smear its border rows into long straight streaks, so the threads end inside it.
-    flow *= smoothstep(0., .1, flowUv.y) * (1. - smoothstep(.9, 1., flowUv.y));
-    // The image converges into one narrow beam at its root end; near the pair that
-    // read as a bundle of straight wires, so the threads fade before the root.
+    flow *= smoothstep(0., .12, flowUv.y) * (1. - smoothstep(.88, 1., flowUv.y));
     flow *= 1. - smoothstep(.55, .85, vUv.x);
-    // Straight threads betray a foreshortened ribbon: seen down its run, the billboard
-    // squeezes them into a card of parallel lines. The smoke hides that; the threads
-    // step back well before the ribbon itself does.
-    flow *= smoothstep(.4, .85, vFacing);
+    flow *= smoothstep(.45, .88, vFacing);
+    flow = pow(max(flow, .0001), 1.35);
     density = max(density, flow * ${FLOW_WEIGHT.toFixed(3)} * (1. - uAccent));
-    // The threads' share as the density sees it, so FLOW_WEIGHT keeps owning how
-    // visible they are.
     threads = flow * ${FLOW_WEIGHT.toFixed(3)};
+    // Fuse procedural ridged silk into density so every fold has crisp, gossamer, no-plastic detail.
+    density = max(density, procSilk * .88 * (.55 + .45 * harmonicSpine));
 #endif
-    float filament = smoothstep(.42, .88, density) * lane;
-    // A touch of contrast in the body: the gaps between the flows stay dark enough that
-    // the lit ridges read as a river of light rather than an even violet wash.
-    float volume = pow(smoothstep(.1, .8, density), 1.25);
-    // The spine: the dense material inside the lane. It is what the HDR lift below
-    // pushes past the bloom threshold, so the brightest light runs along the tail
-    // (SPEC: 最亮部分沿尾巴方向延伸) instead of pooling only at the stars.
+    float filament = smoothstep(.36, .86, max(density, procSilk * .95)) * max(lane, harmonicSpine);
+    float volume = pow(smoothstep(.08, .78, density), 1.22);
     float spine = lane * smoothstep(.3, .9, density);
-    // The far fade's width comes in as a uniform (#103): landscape binds
-    // VEIL_FAR_SPAN — the same number that used to be the literal here, bit-exact —
-    // and portrait binds PORTRAIT_VEIL_FAR_SPAN so the ribbon's body eases out
-    // later, mirroring the points' own portrait far fade (tailPath owns both).
     float edge = smoothstep(0., uFarSpan, vUv.x) * (1. - smoothstep(.94, 1., vUv.x));
-    edge *= smoothstep(0., .12, vUv.y) * (1. - smoothstep(.88, 1., vUv.y));
-    // Near the root the ribbons are at their widest and least curved, and lit by the
-    // HDR chain their straight side edges showed as cards beside the pair (side views
-    // especially). There the lateral fade widens and the ribbon thins out before its
-    // cut; the dust, the beads and the stars' own atmospheres carry the join.
+    edge *= smoothstep(0., .16, vUv.y) * (1. - smoothstep(.84, 1., vUv.y));
     float rootness = smoothstep(.62, .95, vUv.x);
     edge *= smoothstep(0., .3, vUv.y) * (1. - smoothstep(.7, 1., vUv.y)) * rootness + (1. - rootness);
-    edge *= 1. - .9 * smoothstep(.86, .99, vUv.x);
+    edge *= 1. - .76 * smoothstep(.89, .99, vUv.x);
 
-    // Lit near the stars, easing into cool (not black) shadow down the tail.
+    // Outward wavefront reveal during the 15s opening.
+    float revealMask = smoothstep(riverT - .18, riverT + .03, uRevealFront);
+
+    // Ordered 332-day pulsation dust-shell harmonics sweeping down the river.
+    float shellWave = .5 + .5 * sin(riverT * 26. - uTime * .42 - uSkyPhase * 6.2831853);
+    float shellCrest = .86 + .28 * pow(shellWave, 3.);
+
+    // Starlight reach from Mira A (warm amber) and Mira B (icy sapphire).
     float distA = distance(vWorldPos, uMiraAPos);
     float lightA = starLightFalloff(distA, uReach.x);
     float lightB = starLightFalloff(distance(vWorldPos, uMiraBPos), uReach.y);
     float light = min(1., lightA + uReach.z * lightB);
-    // Mirrors veilLightResponse in src/lib/riverLighting.ts: the alpha-blended veil keeps
-    // three quarters of its body in shadow; the multiplicative floor suits only additives.
+    // Mirrors veilLightResponse in src/lib/riverLighting.ts.
     float level = .75 + .6 * light;
-    vec3 color = uColor * level * mix(vec3(.82, .86, 1.05), vec3(1.), light);
+
+    // Rich cosmic jewel palette: deep royal sapphire shadow -> amethyst-indigo -> moonlit silver crests.
+    vec3 deepSapphire = vec3(.08, .15, .48);
+    vec3 moonSilver = vec3(.62, .78, 1.12);
+    vec3 color = mix(deepSapphire, uColor, smoothstep(.14, .68, density)) * level * mix(vec3(.58, .68, 1.15), vec3(1.), light);
+    color = mix(color, moonSilver, pow(clamp(max(procSilk, procFine * .9), 0., 1.), 2.5) * .42 * (1. - uAccent));
+
+    // Volumetric self-shadowing deepens absorbing dust lanes into obsidian indigo before gold veins.
+    color *= mix(vec3(1.), vec3(.12, .16, .38), darkDust * .90);
     color = mix(color, uColorGold, 0.5 * lightA * lightA * (uAccent * .8 + .2) * (.7 + uSkyWarmth));
-    // Gold stays local, but local to the ridges now as well as to the giant: the accent
-    // ribbons pick out the densest threads in gold the whole length of the river.
-    // (The smoke's ridges, not the flow threads: gold on a straight thread reads as a wire.)
+
+    // Incandescent braided molten-gold & amber spine running the full length of the cosmic river
+    // (saturated molten gold resists ACES desaturation into flat white).
+    float silkPeak = max(smoke, procSilk * .95);
+    float goldVein = pow(clamp(smoothstep(.26, .80, silkPeak), 0., 1.), 1.85) * harmonicSpine;
+    float fineGold = pow(clamp(procFine, 0., 1.), 3.4) * harmonicSpine;
+    vec3 moltenAmber = vec3(1.48, .54, .08);
+    vec3 warmGold = vec3(1.42, .88, .32);
+    vec3 goldCol = mix(moltenAmber, warmGold, clamp(goldVein * 1.15 + fineGold * .75, 0., 1.));
+    color = mix(color, goldCol, clamp(goldVein * (.62 + .34 * uAccent), 0., .92));
+    color += goldCol * (goldVein * .36 + fineGold * .78) * (.50 + .55 * uAccent) * (.70 + .42 * uSparkle);
     color = mix(color, uColorGold, uAccent * smoothstep(.6, .95, smoke) * lane * .6);
-    // Pearl along the run: the flow threads and the lane's dense smoke whiten toward
-    // the moonlit blue-white of the target, so the river reads lit rather than tinted
-    // one even violet. Weighted by the lane, never by the smoke alone: lit smoke crests
-    // outside it are the closed eddies the SPEC forbids as bright rings.
-    // (The smoke is sparse: mean density ~.06, 90th percentile ~.22.)
-    // Nearer the giant the same threads warm toward gold: the pearl-and-gold pairing of
-    // the target, still local to the light (SPEC: 金色仅局部提亮).
-    // Held well under white: the spine gain below lifts the lane into HDR, and a
-    // whitened straight thread there reads as a wire.
-    float pearl = smoothstep(.15, .6, threads) * .3 + smoothstep(.25, .6, smoke) * lane * .22;
-    vec3 pearlTint = mix(vec3(.8, .86, 1.), uColorGold, clamp(lightA * .9, 0., .7));
+
+    float pearl = smoothstep(.15, .6, threads) * .24 + smoothstep(.25, .6, smoke) * lane * .22;
+    vec3 pearlTint = mix(vec3(.82, .90, 1.05), uColorGold, clamp(lightA * .85 + goldVein * .45, 0., .8));
     color = mix(color, pearlTint, pearl * (1. - uAccent));
-    // Gold on the rims near the giant only, gone down the river — local warmth
-    // (SPEC: 金色仅局部提亮); with no floor, the far eddies never get traced as rings.
-    color = mix(color, uColorGold * 1.15, rim * lane * .75 * lightA * (.75 + .5 * uSkyWarmth));
+
+    // Warm gilded rims along dark dust folds & glowing sapphire pool near Mira B.
+    color = mix(color, vec3(.62, .84, 1.15), lightB * .42);
+    color = mix(color, uColorGold * 1.28, rim * max(lane, harmonicSpine) * (.32 + .62 * lightA) * (.75 + .5 * uSkyWarmth));
+
+    // Interactive cursor trail ignites shimmering golden-pearl light along its path through the river.
+    vec3 wakeCol = mix(vec3(.68, .86, 1.2), vec3(1.35, .95, .48), .55 + .45 * harmonicSpine);
+    color += wakeCol * wakeGlow * (.65 + .95 * procSilk) * 1.15;
+
     color *= 1. + ${VEIL_SPINE_GAIN.toFixed(3)} * mix(.6, 1., uAccent) * spine * uSparkle;
-    color *= uSkyGain;
+    color *= uSkyGain * shellCrest;
     color = mix(color, color * vec3(1.06, .96, .84), uSkyWarmth);
 
-    float alpha = mix(volume * .62, filament * .95, uAccent);
-    // The lit pool reads denser as well as brighter; shadow thins but never vanishes.
-    alpha *= mix(.85, 1.15, light);
-    alpha *= 1. + .5 * rim * lane * lightA + .25 * pearl;
-    // The ribbons pass the giant on their way to the root: inside its limb they would
-    // paint over the photosphere with a hard ribbon edge, so they thin out there and
-    // leave the star's own atmosphere to carry the join.
-    alpha *= smoothstep(${(PHYSICS.MIRA_A.radius * 1.0).toFixed(3)}, ${(PHYSICS.MIRA_A.radius * 1.7).toFixed(3)}, distA);
-    alpha *= smoothstep(.15, .45, vFacing);
-    gl_FragColor = vec4(color, alpha * edge * uOpacity * uReady);
+    float alpha = mix(volume * .72, filament * 1.18, uAccent);
+    alpha *= mix(.88, 1.18, light);
+    alpha *= 1. + .55 * rim * lane * (.35 + .65 * lightA) + .35 * pearl + .48 * goldVein + .35 * wakeGlow;
+    alpha = max(alpha, darkDust * .46 * (1. - uAccent));
+    alpha *= smoothstep(${(PHYSICS.MIRA_A.radius * 1.0).toFixed(3)}, ${(PHYSICS.MIRA_A.radius * 1.62).toFixed(3)}, distA);
+    alpha *= smoothstep(.14, .44, vFacing) * revealMask;
+    gl_FragColor = vec4(color, clamp(alpha * edge * uOpacity * uReady, 0., 1.));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -205,7 +304,7 @@ function createLayer(length: number, index: number, count: number, accent: boole
   const tangents = new Float32Array(positions.count * 3);
   const sides = new Float32Array(positions.count);
   for (let i = 0; i < positions.count; i++) {
-    const t = 1 - uv.getX(i); // The density image is narrow on the right.
+    const t = 1 - uv.getX(i);
     const { position, tangent } = veilRibbon(t, length, index, count);
     positions.setXYZ(i, position[0], position[1], position[2]);
     tangents.set(tangent, i * 3);
@@ -213,6 +312,7 @@ function createLayer(length: number, index: number, count: number, accent: boole
   }
   geometry.setAttribute('aTangent', new THREE.BufferAttribute(tangents, 3));
   geometry.setAttribute('aSide', new THREE.BufferAttribute(sides, 1));
+  const trailUniform = Array.from({ length: WAKE_TRAIL_POINTS }, () => new THREE.Vector3(0, 0, 0));
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uMap: { value: null }, uReady: { value: 0 }, uTime: { value: 0 },
@@ -223,17 +323,20 @@ function createLayer(length: number, index: number, count: number, accent: boole
       uUvScale: { value: new THREE.Vector2(1.03 + index * .17, .92 + (index % 3) * .21) },
       uUvOffset: { value: new THREE.Vector2(index * .193, index * .117) },
       uColor: { value: new THREE.Color(accent
-        ? (index % 2 === 0 ? '#e7d0ae' : '#bac9f2')
-        : (index % 2 === 0 ? '#7f8ed0' : '#958cce')) },
+        ? (index % 2 === 0 ? '#ffd088' : '#b8d0ff')
+        : (index % 2 === 0 ? '#506ad4' : '#7472d4')) },
       uMiraBPos: { value: new THREE.Vector3(0, 0, 0) },
       uMiraAPos: { value: new THREE.Vector3(0, 0, 0) },
       uReach: { value: new THREE.Vector3(MIRA_A_REACH, MIRA_B_REACH, MIRA_B_GAIN) },
-      uColorGold: { value: new THREE.Color('#f2d8a8') },
+      uColorGold: { value: new THREE.Color('#ffce7c') },
       uSkyGain: { value: 1 },
       uSkyWarmth: { value: 0 },
       uSparkle: { value: 1 },
+      uSkyPhase: { value: 0 },
+      uRevealFront: { value: 1.5 },
+      uTrail: { value: trailUniform },
+      uRipple: { value: new THREE.Vector4(0, 0, 10, 0) },
     },
-    // The flow threads cost a texture read per fragment; the low tier skips them.
     defines: flow ? { VEIL_FLOW: '' } : {},
     vertexShader, fragmentShader,
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -242,20 +345,17 @@ function createLayer(length: number, index: number, count: number, accent: boole
   return { geometry, material };
 }
 
-export default function RiverVeil({ opacityRef, readyRef, length, reduceMotion, miraARef, miraBRef, sky, tier, portrait }: {
+export default function RiverVeil({ opacityRef, revealRef, readyRef, length, reduceMotion, miraARef, miraBRef, sky, skyPhase, tier, portrait }: {
   opacityRef: MutableRefObject<number>;
+  revealRef: MutableRefObject<number>;
   readyRef: MutableRefObject<boolean>;
   length: number;
   reduceMotion: boolean;
   miraARef: MutableRefObject<THREE.Group | null>;
   miraBRef: MutableRefObject<THREE.Group | null>;
-  // The daily coupling (#27): gain/warmth as ever, plus a density that makes tonight's
-  // material a touch thicker or thinner, never absent.
   sky: DailySkyCoupling;
-  // The governed tier — same source Scene spends the rest of the budget from.
+  skyPhase: number;
   tier: QualityTier;
-  // 竖屏长卷 (#103): the ribbon's far fade eases later in the tall frame, the veil's
-  // own half of the points' portrait far fade (PORTRAIT_VEIL_FAR_SPAN).
   portrait: boolean;
 }) {
   const groupRef = useRef<THREE.Group>(null);
@@ -267,26 +367,16 @@ export default function RiverVeil({ opacityRef, readyRef, length, reduceMotion, 
     createLayer(length, i, count, i >= volumeCount, veilFlow > 0)
   )), [length, count, volumeCount, veilFlow]);
   const mapRef = useRef<THREE.Texture | null>(null);
-  // The veil's arrival fade as of this frame, shared with the foreground mist.
   const readyValueRef = useRef(0);
   const flowRef = useRef<THREE.Texture | null>(null);
   const flowBoundAtRef = useRef<number | null>(null);
-  // When the density map bound (performance.now clock), for the arrival fade (#62).
-  // Null until the first bind; a governed tier change keeps the stamp, so rebuilt
-  // ribbons arrive already faded in.
   const mapBoundAtRef = useRef<number | null>(null);
 
-  // Density image: one load for the component's life. A governed tier change
-  // rebuilds the ribbons, not the texture — otherwise the river would drop to
-  // the procedural fallback while the same image is fetched again, and a
-  // transient reload failure would take it away for the rest of the visit.
-  // Binding happens in the frame loop so replacement layers pick up the retained
-  // map without a second fetch.
   useEffect(() => {
     let active = true;
     const texture = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}materials/river-density-v1.webp`, (loaded) => {
       if (!active) return;
-      loaded.colorSpace = THREE.NoColorSpace; // Grayscale density, not display RGB.
+      loaded.colorSpace = THREE.NoColorSpace;
       loaded.wrapS = THREE.RepeatWrapping;
       loaded.wrapT = THREE.RepeatWrapping;
       mapRef.current = loaded;
@@ -294,10 +384,6 @@ export default function RiverVeil({ opacityRef, readyRef, length, reduceMotion, 
       readyRef.current = true;
       useEntryReadiness.getState().noteMaterial('river', 'ready');
     }, undefined, () => {
-      // Keep the procedural tail alive when the optional image is unavailable —
-      // and tell the gate, so the opening may start on the fallback path. Only
-      // the live instance reports: a StrictMode-discarded load must not settle
-      // the gate ahead of the remounted one.
       if (!active) return;
       useEntryReadiness.getState().noteMaterial('river', 'failed');
       readyRef.current = false;
@@ -311,8 +397,6 @@ export default function RiverVeil({ opacityRef, readyRef, length, reduceMotion, 
     };
   }, [readyRef]);
 
-  // The flow map (FLOW_WEIGHT): optional detail like the companion's surface, so it
-  // never joins the entry gate — a late or missing file leaves the smoke alone.
   useEffect(() => {
     let active = true;
     const texture = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}materials/river-flow-v1.webp`, (loaded) => {
@@ -348,16 +432,12 @@ export default function RiverVeil({ opacityRef, readyRef, length, reduceMotion, 
     if (miraBRef.current) miraBRef.current.getWorldPosition(bWorldPos.current);
     if (miraARef.current) miraARef.current.getWorldPosition(aWorldPos.current);
     const map = mapRef.current;
-    // The arrival fade (#62): uReady rises to exactly 1 over ENTRY_FADE_MS instead
-    // of switching in one frame. A rebuilt layer set picks up the retained map's
-    // stamp and therefore arrives already faded in. Capture mode parks the fade at
-    // its endpoint — the registered policy lives in captureMode.
     const ready = parkedFade(materialFade(mapBoundAtRef.current, performance.now()));
     readyValueRef.current = ready;
     const flow = flowRef.current;
-    // Unlike the smoke, the flow fade never parks at 1 unbound: an empty sampler at
-    // full weight is still nothing (max with zero), but keep it honest at 0.
     const flowReady = flowBoundAtRef.current == null ? 0 : parkedFade(materialFade(flowBoundAtRef.current, performance.now()));
+    const interactive = !reduceMotion && !captureMode().active;
+
     for (const [i, child] of (groupRef.current?.children ?? []).entries()) {
       const material = (child as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material;
       if (map && material.uniforms.uMap.value !== map) {
@@ -368,7 +448,6 @@ export default function RiverVeil({ opacityRef, readyRef, length, reduceMotion, 
       material.uniforms.uFlowReady.value = flowReady;
       material.uniforms.uTime.value = advanceTime(material.uniforms.uTime.value, delta, { reduceMotion });
       const isAccent = material.uniforms.uAccent.value === 1;
-      // Written every frame like the tail's own uFarFade, so a rotation flips it.
       material.uniforms.uFarSpan.value = portrait ? PORTRAIT_VEIL_FAR_SPAN : VEIL_FAR_SPAN;
       material.uniforms.uOpacity.value = opacityRef.current * veilLayerWeight(i, count, isAccent) / count * sky.density;
       material.uniforms.uMiraBPos.value.copy(bWorldPos.current);
@@ -376,6 +455,24 @@ export default function RiverVeil({ opacityRef, readyRef, length, reduceMotion, 
       material.uniforms.uSkyGain.value = sky.gain;
       material.uniforms.uSkyWarmth.value = sky.warmth;
       material.uniforms.uSparkle.value = sky.sparkle;
+      material.uniforms.uSkyPhase.value = skyPhase;
+      material.uniforms.uRevealFront.value = revealRef.current;
+
+      const trailArr = material.uniforms.uTrail.value as THREE.Vector3[];
+      for (let k = 0; k < WAKE_TRAIL_POINTS; k++) {
+        trailArr[k].set(
+          pointerWake.trailX[k],
+          pointerWake.trailY[k],
+          interactive ? pointerWake.trailStrength[k] : 0,
+        );
+      }
+      const rip = material.uniforms.uRipple.value as THREE.Vector4;
+      rip.set(
+        pointerWake.rippleX,
+        pointerWake.rippleY,
+        pointerWake.rippleAge,
+        interactive ? pointerWake.rippleStrength : 0,
+      );
     }
   });
 

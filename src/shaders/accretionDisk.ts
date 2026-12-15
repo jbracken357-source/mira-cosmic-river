@@ -105,6 +105,29 @@ export const AccretionDisk_Shader = {
     float wrapAngle(float a) { return atan(sin(a), cos(a)); }
     float gaussFalloff(float x, float width) { float q = x / width; return exp(-q * q); }
 
+    float hash21(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+
+    float vnoise2(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+        mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+
+    float spiralRidge(vec2 p) {
+      float n1 = 1.0 - abs(vnoise2(p) * 2.0 - 1.0);
+      float n2 = 1.0 - abs(vnoise2(p * 2.15 + vec2(4.7, 9.2)) * 2.0 - 1.0);
+      return pow(clamp(n1 * 0.65 + n2 * 0.35, 0.0, 1.0), 2.2);
+    }
+
     void main() {
       float r = length(vPosition.xz);
       float angle = atan(vPosition.z, vPosition.x);
@@ -132,19 +155,33 @@ export const AccretionDisk_Shader = {
       // reading as a perfect sticker.
       float beam = 0.7 + 0.55 * cos(angle - 0.5);
 
-      // Azimuthal structure: sheared streaks that rotate with the material.
-      float streak = 0.65 + 0.35 * sin(angle * 5.0 - uTime * .5 + r * 24.0);
+      // Azimuthal structure: multi-arm domain-warped logarithmic spiral filaments so
+      // Mira B's accretion nebula swirls like a luminous sapphire-violet vortex.
+      float logR = log(max(r, 0.06));
+      float spAngle = angle - logR * 3.8 - uTime * 0.42;
+      vec2 spCoord = vec2(cos(spAngle), sin(spAngle)) * (2.1 + r * 4.2);
+      float warp = vnoise2(spCoord * 1.3 + vec2(uTime * 0.14, -uTime * 0.11)) - 0.5;
+      float spiralFil = spiralRidge(spCoord + warp * 1.55);
+      float spiralArms = 0.5 + 0.5 * cos(angle * 2.0 - logR * 6.8 - uTime * 0.62 + warp * 3.0);
+      float streak = (0.45 + 0.55 * spiralArms) * (0.65 + 1.35 * spiralFil);
 
       // Mirrors hotSpotProfile in src/lib/binaryLighting.ts: the hot spot sits where the
       // stream from Mira A lands.
       float spot = gaussFalloff(wrapAngle(angle - uImpactAngle), ${HOT_SPOT_ANGLE_WIDTH}) * gaussFalloff(r - ${HOT_SPOT_RADIUS}, ${HOT_SPOT_RADIAL_WIDTH});
 
-      vec3 color = uColor * ring * beam * streak * uRingGain;
+      // Luminous sapphire-violet-ice gradient across the vortex, with warm amber firelight
+      // from Mira A catching the giant-facing crescent (mutual illumination).
+      vec3 outerSapphire = mix(vec3(0.32, 0.48, 1.05), vec3(0.86, 0.94, 1.15), smoothstep(0.96, 0.46, r));
+      float faceA = smoothstep(-0.15, 0.92, cos(wrapAngle(angle - uImpactAngle)));
+      vec3 diskTint = mix(outerSapphire, vec3(1.12, 0.62, 0.28), faceA * 0.44 * smoothstep(0.42, 0.92, r));
+
+      vec3 color = diskTint * ring * beam * streak * uRingGain * 2.15;
       // Inner glow stays outside the hole, or the ring's centre fills in and it reads as a disc.
       color += uColor * uInnerGlow * arc * exp(-max(r - uInner, 0.0) * 6.0) * smoothstep(0.12, uInner, r);
-      color += uHotColor * spot * uHotGain;
+      color += uHotColor * spot * uHotGain * 1.65;
 
       float alpha = clamp(ring * beam * ${DISK_ALPHA_GAIN.ring} + spot * ${DISK_ALPHA_GAIN.spot}, 0.0, 1.0) * uOpacity;
+      alpha = clamp(alpha * (0.85 + 0.85 * spiralFil), 0.0, 0.95);
 
       // Thin toward the mid-plane: the mesh is a squashed sphere, and the ring painted
       // on its upper and lower caps drew a grey dome — a helmet beside the companion —

@@ -16,7 +16,16 @@ import {
   veilHoldsScreen,
 } from '../../lib/entryReadiness';
 import { advanceTime, captureMode, resolveCapturePose } from '../../lib/captureMode';
-import { cinematicTimeScale, openingSegment, resolveOpeningPose, TAIL_FULL_OPACITY } from '../../lib/openingTimeline';
+import {
+  BRIDGE_REVEAL_FULL,
+  TAIL_FULL_OPACITY,
+  TAIL_REVEAL_FULL,
+  cinematicTimeScale,
+  openingBridgeReveal,
+  openingRevealFront,
+  openingSegment,
+  resolveOpeningPose,
+} from '../../lib/openingTimeline';
 import { returnSettleWindowOpen, viewerControlNow } from '../../lib/viewerControl';
 import { cameraAwayFromMainView } from '../../lib/topBarVisibility';
 import { cancelReturnFlight, fittedFov, initialFreeViewState, stepFreeViewCamera } from '../../lib/freeViewCamera';
@@ -34,6 +43,7 @@ import {
 import type { GovernorConfig, GovernorState } from '../../lib/qualityGovernor';
 import { qualityBudget } from '../../lib/qualityBudget';
 import { pulsationLighting } from '../../lib/pulsationLighting';
+import { PULSE_RATE } from '../../shaders/miraA';
 import * as THREE from 'three';
 import type { StarName } from '../UI/InfoCards';
 import MiraA from './MiraA';
@@ -41,6 +51,10 @@ import MiraB from './MiraB';
 import MiraTail from './MiraTail';
 import MaterialStream from './MaterialStream';
 import StarField from './StarField';
+import CosmicBackdrop from './CosmicBackdrop';
+import DeepSpaceGalaxies from './DeepSpaceGalaxies';
+import BowShock from './BowShock';
+import PointerWake from './PointerWake';
 import GlowShell from './GlowShell';
 
 interface SceneProps {
@@ -154,6 +168,8 @@ function SceneContent({
   const flightRef = useRef(initialFreeViewState());
   const orbitControlsRef = useRef<React.ElementRef<typeof DreiOrbitControls>>(null);
   const tailOpacityRef = useRef(0);
+  const tailRevealRef = useRef(TAIL_REVEAL_FULL);
+  const bridgeRevealRef = useRef(BRIDGE_REVEAL_FULL);
   const miraBGroupRef = useRef<THREE.Group>(null);
   const miraBTargetRef = useRef<THREE.Mesh>(null);
   const tailTargetRef = useRef<THREE.Mesh>(null);
@@ -365,12 +381,16 @@ function SceneContent({
       // Free exploration holds the tail at full reveal — the same value the opening
       // timeline ramps to, so the hand-off never steps.
       tailOpacityRef.current = TAIL_FULL_OPACITY;
+      tailRevealRef.current = TAIL_REVEAL_FULL;
+      bridgeRevealRef.current = BRIDGE_REVEAL_FULL;
     } else if (!gateOpen) {
       // The full cinematic waits until the main materials — or the procedural
       // fallback — can actually be presented (#24). The clock stays at zero and
       // the loading still holds the screen; a hung load is bounded by the gate
       // timeout, never by the network's good will.
       tailOpacityRef.current = 0;
+      tailRevealRef.current = 0;
+      bridgeRevealRef.current = 0;
     } else {
       // Replay has to re-anchor here; keeping the old start time would skip the opening.
       if (cinematicStartRef.current === 0) cinematicStartRef.current = Date.now();
@@ -412,6 +432,8 @@ function SceneContent({
       camera.updateProjectionMatrix();
       camera.lookAt(pose.lookAt[0], pose.lookAt[1], pose.lookAt[2]);
       tailOpacityRef.current = pose.tailOpacity;
+      tailRevealRef.current = openingRevealFront(t, reduceMotion);
+      bridgeRevealRef.current = openingBridgeReveal(t, reduceMotion);
     }
 
     // Orbital mechanics (always running unless the viewer paused the scene). The
@@ -479,13 +501,13 @@ function SceneContent({
       miraBTargetRef.current.scale.setScalar(touchScale);
     }
 
-    // Ambient sound (#22): the distance to the orbit target (pan is disabled, so
-    // the target is the fixed look-at) feeds the barely-there tone shift. A plain
-    // write, never a store update — the sound shell polls it a few times a second,
-    // so this never re-renders React.
+    // Ambient sound (#22): distance, Mira A's live ~8s heartbeat, and tonight's
+    // cycle brightness feed the stereo reverb soundscape imperatively.
     ambientSpace.distance = camera.position.distanceTo(
       orbitControlsRef.current?.target ?? ambientLookRef.current.set(...CAMERA.EXPLORE.lookAt),
     );
+    ambientSpace.heartbeat = Math.sin(timeRef.current * (PULSE_RATE / 0.08)) * 0.5 + 0.5;
+    ambientSpace.brightness = store.sky.brightness;
 
     // Quality governor (#26): feed the frame time and act on change verdicts only.
     // Capture mode parks every clock at a fixed phase, so its frames say nothing
@@ -581,8 +603,10 @@ function SceneContent({
           or the river fades out just as the scale of it should read. */}
       <fog attach="fog" args={[COLORS.VOID_BLACK, portrait ? 20 : 15, portrait ? 80 : 50]} />
       <group rotation-z={portrait ? PORTRAIT_TILT : 0}>
-      {/* The sky stays home: the star field is what the journey moves against. */}
+      {/* The sky stays home: deep galactic dome, stars, and distant spiral galaxies. */}
+      {tier !== 'low' && <CosmicBackdrop />}
       <StarField count={lod.starCount} />
+      {tier !== 'low' && <DeepSpaceGalaxies />}
 
       {/* 共同前行 (#86): everything that belongs to the pair — stars, stream,
           tail, haze, click targets — rides this one offset along the heading. */}
@@ -597,6 +621,7 @@ function SceneContent({
           turbulence={0.3}
           segments={lod.sphereSegments}
           strands={lod.giantStrands > 0}
+          positionsRef={positionsRef}
         />
         {/* Invisible click target — inner atmosphere, so a click on the halo selects the star. */}
         {/* 拖拽不算点击 (#108): e.delta is the pointerdown-to-pointerup travel r3f
@@ -645,17 +670,28 @@ function SceneContent({
         <meshBasicMaterial visible={false} side={THREE.DoubleSide} />
       </mesh>
 
-      {/* Always-visible material stream */}
+      {/* Always-visible L1 tidal material bridge */}
       <MaterialStream
         positionsRef={positionsRef}
         particleCount={lod.streamParticles}
         turbulence={0.3}
+        bridgeRevealRef={bridgeRevealRef}
       />
+
+      {/* Supersonic bow shock shell wrapping Mira A's leading edge and sweeping into the root */}
+      {tier !== 'low' && (
+        <BowShock
+          miraARef={miraAAnchorRef}
+          opacityRef={tailOpacityRef}
+          revealRef={tailRevealRef}
+        />
+      )}
 
       {/* The Tail — hero feature. Occupancy (yaw, click, haze) lives in lib/tailPath. */}
       <group rotation={[0, occupancy.yaw, 0]}>
         <MiraTail
           opacityRef={tailOpacityRef}
+          revealRef={tailRevealRef}
           particleCount={lod.tailParticles}
           tailLength={PHYSICS.TAIL.length}
           miraARef={miraAAnchorRef}
@@ -721,6 +757,8 @@ function SceneContent({
       </mesh>
 
       </group>
+      {/* Interactive 3D stardust pointer wake & gravitational click ripple */}
+      {tier !== 'low' && <PointerWake />}
       {/* Orbit controls (disabled during cinematic). The idle advance is driven per
           frame by the viewer-control rules above; starting a drag is intentional
           input and interrupts the auto camera and the epilogue in the same event. */}
@@ -768,10 +806,10 @@ function PostProcessing({ tier, reduceMotion }: { tier: QualityTier; reduceMotio
   return (
     <EffectComposer enableNormalPass={false}>
       <Bloom
-        luminanceThreshold={0.9}
+        luminanceThreshold={0.76}
         mipmapBlur
-        intensity={light.bloomIntensity}
-        radius={light.bloomRadius}
+        intensity={light.bloomIntensity * 1.32 + 0.12}
+        radius={Math.min(0.88, light.bloomRadius + 0.16)}
         levels={levels}
       />
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />

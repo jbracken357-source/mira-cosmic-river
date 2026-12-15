@@ -30,10 +30,20 @@ import type { AmbientGraph } from '../lib/ambientGraph';
 const FADE_SECONDS = 0.8;
 const TONE_POLL_MS = 400;
 
-// Camera distance to the orbit target (the honest 观看距离), written
-// imperatively from Scene's useFrame (same pattern as data-camera-pose: a plain
-// write, no React churn). The tone poll below reads it a few times a second.
-export const ambientSpace = { distance: 20 };
+// Camera distance, Mira A's live pulsation heartbeat, and tonight's brightness are
+// written imperatively from Scene's useFrame (plain writes, zero React churn). The
+// tone poll reads them a few times a second, and cursor sweeps over the river can
+// ask for a subtle crystalline overtone when playback is active.
+export const ambientSpace = {
+  distance: 20,
+  heartbeat: 0.5,
+  brightness: 0.5,
+  chime(ndcX: number, ndcY: number) {
+    if (machine.phase === 'playing' && !machine.backgrounded && graph) {
+      graph.triggerRiverChime(ndcX, ndcY);
+    }
+  },
+};
 
 interface AmbientSoundStore {
   phase: AmbientPhase;
@@ -105,6 +115,7 @@ function fadeInGraph() {
   if (!graph || !audioContext) return;
   const tone = distanceTone(ambientSpace.distance);
   graph.setTone(tone);
+  graph.setPulse(ambientSpace.heartbeat, ambientSpace.brightness);
   graph.master.gain.setTargetAtTime(AMBIENT_BASE_LEVEL * tone.gain, audioContext.currentTime, FADE_SECONDS / 3);
 }
 

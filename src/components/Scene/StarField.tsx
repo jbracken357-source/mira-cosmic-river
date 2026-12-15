@@ -71,6 +71,7 @@ export default function StarField({ count = 5000 }: StarFieldProps) {
     const brightArr = new Float32Array(count);
     const phaseArr = new Float32Array(count);
     const speedArr = new Float32Array(count);
+    const glintArr = new Float32Array(count);
 
     for (let i = 0; i < count; i++) {
       // Which shell this star belongs to.
@@ -105,7 +106,10 @@ export default function StarField({ count = 5000 }: StarFieldProps) {
 
       // A handful of genuinely bright foreground stars carry the frame.
       const brightRoll = layer.brightMin + rand() * (layer.brightMax - layer.brightMin);
-      brightArr[i] = Math.min(1.9, rand() < 0.05 ? brightRoll * 1.75 : brightRoll);
+      const isHero = rand() < 0.05;
+      brightArr[i] = Math.min(1.9, isHero ? brightRoll * 1.75 : brightRoll);
+      // Razor-thin optical 4-point diffraction glints only on the brightest ~1.8% near stars.
+      glintArr[i] = isHero && layerName === 'near' && sizeRoll > 0.45 ? 0.65 + 0.35 * sizeRoll : 0;
 
       // Twinkle data: random phase and speed.
       phaseArr[i] = rand() * Math.PI * 2;
@@ -119,6 +123,7 @@ export default function StarField({ count = 5000 }: StarFieldProps) {
     geo.setAttribute('aBright', new THREE.BufferAttribute(brightArr, 1));
     geo.setAttribute('aTwinklePhase', new THREE.BufferAttribute(phaseArr, 1));
     geo.setAttribute('aTwinkleSpeed', new THREE.BufferAttribute(speedArr, 1));
+    geo.setAttribute('aGlint', new THREE.BufferAttribute(glintArr, 1));
 
     return {
       geometry: geo,
@@ -162,15 +167,18 @@ const vertexShader = `
   attribute float aBright;
   attribute float aTwinklePhase;
   attribute float aTwinkleSpeed;
+  attribute float aGlint;
 
   uniform float uTime;
   uniform float uSky;
 
   varying vec3 vColor;
   varying float vBright;
+  varying float vGlint;
 
   void main() {
     vColor = color;
+    vGlint = aGlint;
 
     // Bright, close stars hold steady; faint ones are the ones that shimmer.
     float twinkleAmp = mix(0.45, 0.14, clamp(aBright, 0.0, 1.0));
@@ -182,7 +190,9 @@ const vertexShader = `
     // Distance shrinks the point (perspective) and dims it (brightness below), so the near
     // and far shells separate on screen instead of reading as one flat sheet.
     float attenuation = 150.0 / -mvPosition.z;
-    gl_PointSize = min(aSize * twinkle * attenuation, 7.0);
+    float baseSize = min(aSize * twinkle * attenuation, 7.0);
+    // Hero glint stars get a slightly larger sprite canvas so thin diffraction needles never clip.
+    gl_PointSize = aGlint > 0.01 ? max(baseSize * 2.1, 13.0) : baseSize;
 
     vBright = aBright * twinkle * (0.72 + 0.3 * attenuation) * uSky;
   }
@@ -191,19 +201,29 @@ const vertexShader = `
 const fragmentShader = `
   varying vec3 vColor;
   varying float vBright;
+  varying float vGlint;
 
   void main() {
-    // Soft circular star
-    float dist = length(gl_PointCoord - vec2(0.5));
+    vec2 p = gl_PointCoord - vec2(0.5);
+    float dist = length(p);
     if (dist > 0.5) discard;
 
-    float halo = pow(1.0 - dist * 2.0, 2.2);
-    float core = pow(max(1.0 - dist * 4.0, 0.0), 3.0);
+    // For glint stars the star body sits at the inner ~45% of the expanded sprite.
+    float bodyDist = vGlint > 0.01 ? dist * 2.1 : dist;
+    float halo = pow(max(1.0 - bodyDist * 2.0, 0.0), 2.2);
+    float core = pow(max(1.0 - bodyDist * 4.0, 0.0), 3.0);
 
-    // The halo carries the temperature; the core adds the sparkle.
+    float spikes = 0.0;
+    if (vGlint > 0.01) {
+      float edgeFade = 1.0 - smoothstep(0.32, 0.49, dist);
+      float sx = exp(-abs(p.y) * 56.0) * exp(-abs(p.x) * 6.8);
+      float sy = exp(-abs(p.x) * 56.0) * exp(-abs(p.y) * 6.8);
+      spikes = (sx + sy) * vGlint * 0.58 * edgeFade;
+    }
+
     vec3 finalColor = vColor * vBright * (0.9 + 0.35 * core);
-
-    gl_FragColor = vec4(finalColor, halo);
+    float alpha = clamp(halo + spikes, 0.0, 1.0);
+    gl_FragColor = vec4(finalColor + vColor * vBright * spikes * 0.6, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }

@@ -9,18 +9,24 @@ import * as THREE from 'three';
 import { MIRA_A_REACH, MIRA_B_REACH, MIRA_B_GAIN, RIVER_SHADOW_FLOOR, TAIL_BEAD_HDR, TAIL_BEAD_SIZE } from '../lib/riverLighting';
 import { TAIL_FADE_IN, TAIL_FAR_FADE } from '../lib/tailPath';
 import { PHYSICS } from '../constants/physics';
+import { WAKE_TRAIL_POINTS } from '../lib/pointerWake';
 
 export const TailVertexShader = `
   uniform float uTime;
   uniform float uOpacity;
   uniform vec2 uMouse;
+  uniform vec2 uMouseVel;
   uniform float uMouseInfluence;
+  uniform vec3 uTrail[${WAKE_TRAIL_POINTS}];
+  uniform vec4 uRipple;
   uniform float uParticleSize;
   uniform vec3 uMiraBPos;
   uniform vec3 uMiraAPos;
   uniform vec3 uReach;  // x: Mira A reach, y: Mira B reach, z: Mira B gain
   uniform float uFarFade;  // far-fade window scale: 1 landscape, <1 lets the mist reach the far end (竖屏长卷)
   uniform float uBeadOpacity;  // the gold beads' own opacity — they are grains, not dust
+  uniform float uRevealFront;  // 0..1.4 wavefront reveal during the 15s opening (1.5 in explore)
+  uniform float uSkyPhase;     // 0..1 332-day pulsation phase for concentric dust shells
 
   attribute float aSeed;
   attribute float aSize;
@@ -35,6 +41,7 @@ export const TailVertexShader = `
   varying float vLightA;  // Mira A alone — drives the local gold accent
   varying float vLightB;  // Mira B alone — drives the cool pool around the companion
   varying float vBead;
+  varying float vWakeGlow;
 
   // Simplex-like noise (simplified for performance)
   vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
@@ -118,13 +125,41 @@ export const TailVertexShader = `
     vLightB = starLightFalloff(distance(worldPos.xyz, uMiraBPos), uReach.y);
     vLight = min(1.0, vLightA + uReach.z * vLightB);
 
-    // Mouse-reactive gravitational ripple
-    vec4 screenPos = viewMatrix * worldPos;
-    vec2 screenXY = screenPos.xy / -screenPos.z;
-    float distToMouse = distance(screenXY, uMouse);
-    float ripple = sin(distToMouse * 12.0 - uTime * 3.0) * exp(-distToMouse * 2.0);
-    pos.x += ripple * uMouseInfluence * 0.5 * (1.0 - aLength * 0.5);
-    pos.y += ripple * uMouseInfluence * 0.3 * (1.0 - aLength * 0.5);
+    // Multi-point cursor trajectory wake + expanding click ripple: sweeps curl and
+    // scatter nearby stardust into glowing vortices along the pointer's path.
+    vec4 clipPos = projectionMatrix * viewMatrix * worldPos;
+    vec2 screenXY = clipPos.xy / max(clipPos.w, 0.001);
+    float wakeGlow = 0.0;
+    vec2 totalDisp = vec2(0.0);
+    for (int i = 0; i < ${WAKE_TRAIL_POINTS}; i++) {
+      vec3 tp = uTrail[i];
+      if (tp.z > 0.005) {
+        vec2 d = screenXY - tp.xy;
+        float dist2 = dot(d, d);
+        float w = exp(-dist2 * 13.0) * tp.z * (1.0 - aLength * 0.25);
+        vec2 swirl = vec2(-d.y, d.x) / (sqrt(dist2) + 0.07);
+        totalDisp += (swirl * 0.85 + d * 0.42) * w;
+        wakeGlow += w;
+      }
+    }
+    vec2 toMouse = screenXY - uMouse;
+    float distToMouse = length(toMouse);
+    float headWake = exp(-distToMouse * distToMouse * 11.0) * uMouseInfluence;
+    totalDisp += uMouseVel * 1.45 * headWake;
+    wakeGlow += headWake * 0.85;
+
+    if (uRipple.w > 0.005) {
+      vec2 rd = screenXY - uRipple.xy;
+      float rDist = length(rd);
+      float ring = exp(-pow((rDist - uRipple.z * 0.52) / 0.08, 2.0)) * uRipple.w;
+      totalDisp += normalize(rd + vec2(0.0001)) * ring * 1.25;
+      wakeGlow += ring * 1.1;
+    }
+
+    pos.x += totalDisp.x;
+    pos.y += totalDisp.y;
+    pos.z += wakeGlow * 0.45 * sin(aSeed * 12.56 + uTime * 2.0);
+    vWakeGlow = clamp(wakeGlow, 0.0, 2.0);
 
     // Depth-based alpha (fades far particles into background). The near fade is the
     // occupancy's own constant (#91): the road's gas reaches back to the root between
@@ -134,6 +169,8 @@ export const TailVertexShader = `
     // 1 in landscape, where the multiply by 1.0 is bit-exact.
     float depthFade = smoothstep(0.0, ${TAIL_FADE_IN}, aLength) * (1.0 - smoothstep(${TAIL_FAR_FADE}, 1.0, aLength * uFarFade));
     vAlpha = depthFade * mix(uOpacity, uBeadOpacity, aBead);
+    // Outward wavefront reveal during the 15s opening; >= 1.35 passes 1 everywhere.
+    vAlpha *= smoothstep(aLength - 0.16, aLength + 0.03, uRevealFront);
     // Grains inside the giant's limb would sit on the photosphere as specks.
     vAlpha *= smoothstep(${(PHYSICS.MIRA_A.radius * 1.0).toFixed(3)}, ${(PHYSICS.MIRA_A.radius * 1.5).toFixed(3)}, distA);
 
@@ -159,6 +196,7 @@ export const TailFragmentShader = `
   uniform vec3 uColorBeadCool;
   uniform vec3 uColorBeadGold;
   uniform float uTime;
+  uniform float uSkyPhase;
 
   varying float vLength;
   varying float vSeed;
@@ -167,6 +205,7 @@ export const TailFragmentShader = `
   varying float vLightA;
   varying float vLightB;
   varying float vBead;
+  varying float vWakeGlow;
 
   void main() {
     // Circular particle
@@ -210,14 +249,22 @@ export const TailFragmentShader = `
     float coreGlow = pow(circle, 1.5) * 0.4;
     color += coreGlow * vec3(1.0, 0.9, 0.8) * level;
 
+    // Pulsation dust shells shed across Mira's 332-day cycles: subtle concentric crests
+    // drifting outward along the wake, anchored to tonight's real pulsation phase.
+    float shellCrest = 0.88 + 0.22 * pow(0.5 + 0.5 * sin(vLength * 24.0 - uTime * 0.35 - uSkyPhase * 6.2831853), 3.0);
+    color *= shellCrest;
+
     // The beads (dreamlike/epic references): hot grains strung along the river, most of
     // them gold, a third pearl-blue. A tight core in HDR, so the bloom — not the sprite
     // — makes each one a point of light; a slow per-bead twinkle; tonight's sparkle
     // scales them all.
-    float grain = exp(-dist * dist * 70.0);
+    float grain = exp(-dist * dist * 85.0);
     float twinkle = .65 + .35 * sin(uTime * (1.2 + vSeed * 2.6) + vSeed * 61.0);
     vec3 bead = mix(uColorBeadGold, uColorBeadCool, step(.66, fract(vSeed * 7.31)));
     bead *= ${TAIL_BEAD_HDR.toFixed(3)} * twinkle * uSparkle * (.55 + .45 * vLight);
+    // Keep golden grains gleaming down the entire spine and ignite them when swept by the cursor.
+    bead *= (.88 + .42 * shellCrest + .95 * vWakeGlow);
+    color += vec3(1.15, .86, .48) * vWakeGlow * .65;
 
     gl_FragColor = mix(vec4(color, vAlpha * circle), vec4(bead, vAlpha * grain), vBead);
     #include <tonemapping_fragment>
@@ -232,17 +279,22 @@ export function createTailMaterial(): THREE.ShaderMaterial {
       uTime: { value: 0 },
       uOpacity: { value: 0 },
       uMouse: { value: new THREE.Vector2(0, 0) },
+      uMouseVel: { value: new THREE.Vector2(0, 0) },
       uMouseInfluence: { value: 0 },
+      uTrail: { value: Array.from({ length: WAKE_TRAIL_POINTS }, () => new THREE.Vector3(0, 0, 0)) },
+      uRipple: { value: new THREE.Vector4(0, 0, 10, 0) },
       uParticleSize: { value: 1.2 },
       uColorNear: { value: new THREE.Color('#ecc9a0') },
-      uColorMid: { value: new THREE.Color('#9d84e2') },
-      uColorFar: { value: new THREE.Color('#7fa6e0') },
-      uColorGold: { value: new THREE.Color('#f2d8a8') },
+      uColorMid: { value: new THREE.Color('#8c7ce0') },
+      uColorFar: { value: new THREE.Color('#5a86d8') },
+      uColorGold: { value: new THREE.Color('#ffc470') },
       uColorCool: { value: new THREE.Color('#dbe6ff') },
       uMiraBPos: { value: new THREE.Vector3(0, 0, 0) },
       uReach: { value: new THREE.Vector3(MIRA_A_REACH, MIRA_B_REACH, MIRA_B_GAIN) },
       uFarFade: { value: 1 },
       uBeadOpacity: { value: 0 },
+      uRevealFront: { value: 1.5 },
+      uSkyPhase: { value: 0 },
       uSparkle: { value: 1 },
       uColorBeadCool: { value: new THREE.Color('#d6e2ff') },
       // Deeper than the river's pearl gold: at bead brightness the tone curve lifts

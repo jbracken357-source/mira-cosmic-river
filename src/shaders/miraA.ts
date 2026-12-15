@@ -117,6 +117,7 @@ export const MiraA_Shader = {
     uColorShift: { value: 0.5 },
     uSurfaceMap: { value: null },
     uSurfaceReady: { value: 0 },
+    uCompanionDir: { value: new THREE.Vector3(1, 0, 0) },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -127,6 +128,7 @@ export const MiraA_Shader = {
     uniform float uTime;
     uniform float uTurbulence;
     uniform float uNoiseAmp;
+    uniform vec3 uCompanionDir;
 
     ${NOISE_GLSL}
 
@@ -157,6 +159,10 @@ export const MiraA_Shader = {
       // amplitude leaves a round limb to darken instead of a wobbling potato.
       // 0.22, down from 0.38: at the near pose the old swing bent the limb into lumps.
       vec3 newPos = position * radiusPulse + normal * (vNoise * noiseAmp * 0.22);
+      // Subtle gravitational tidal bulge toward Mira B (彼此牵引 in geometry).
+      vec3 cDir = normalize(uCompanionDir);
+      float tidal = max(0.0, dot(normalize(position), cDir));
+      newPos += cDir * (0.045 * tidal * tidal * length(position));
 
       gl_Position = projectionMatrix * modelViewMatrix * vec4(newPos, 1.0);
     }
@@ -174,6 +180,7 @@ export const MiraA_Shader = {
     uniform float uColorShift;
     uniform sampler2D uSurfaceMap;
     uniform float uSurfaceReady;
+    uniform vec3 uCompanionDir;
 
     ${NOISE_GLSL}
 
@@ -259,6 +266,9 @@ export const MiraA_Shader = {
       // instead of a cut-out disc edge.
       float rim = pow(1. - mu, 2.6);
       color += vec3(1., .42, .12) * rim * (.35 + .9 * strands + .3 * ridge);
+      // Mutual illumination: a subtle icy sapphire tidal blush on the limb facing Mira B.
+      float faceCompanion = smoothstep(.18, .94, dot(p, normalize(uCompanionDir)));
+      color += vec3(.32, .56, 1.) * faceCompanion * pow(1. - mu, 1.55) * .26;
       float surfaceLight = 1. + ${PULSE_LIGHT_SWING} * (pulsePhase * 2. - 1.);
       color *= surfaceLight * (.68 + .55 * uBrightness);
       color *= mix(vec3(1., .7, .5), vec3(1., 1., .94), uColorShift);
@@ -368,17 +378,22 @@ export const Atmosphere_Shader = {
       // like a stack of discs again.
       float glow = exp(-uFalloff * across) * (1.0 - smoothstep(0.68, 1.0, across));
 
-      // Filaments (uFibers): the halo breaks into radial strands that lean and drift a
-      // little with height, the fibrous limb of the reference art instead of an even
-      // airbrushed ring. Angle around the star's centre on screen, wrapped seamlessly.
+      // Filaments (uFibers): curling magnetic plasma prominences and swept-back solar
+      // wind arches, replacing uniform radial ticks with living chromosphere loops.
       if (uFibers > 0.0) {
         vec3 toLine = dir * dot(vCentre, dir) - vCentre;
-        float turn = atan(toLine.y, toLine.x) / 6.2831853 + 0.5;
-        float lean = across * 1.8 + uTime * 0.03;
-        float coarse = ringNoise(turn * 61.0 + lean, 61.0);
-        float fine = ringNoise(turn * 173.0 - lean * 1.7, 173.0);
-        float strands = smoothstep(0.15, 1.0, coarse * 0.55 + fine * 0.45);
-        glow *= mix(1.0, 0.55 + 1.15 * strands, uFibers);
+        float angle = atan(toLine.y, toLine.x);
+        float turn = angle / 6.2831853 + 0.5;
+        // Domain-warped curling lean so prominence arcs bend tangentially as they rise.
+        float swirl = (ringNoise(turn * 17.0 - uTime * 0.04, 17.0) - 0.5) * 0.45 * across;
+        float lean = across * 2.1 + swirl * 6.0 + uTime * 0.035;
+        float arch = ringNoise(turn * 23.0 + sin(across * 4.5 + uTime * 0.25) * 0.9, 23.0);
+        float coarse = ringNoise(turn * 47.0 + lean, 47.0);
+        float fine = ringNoise(turn * 113.0 - lean * 1.6, 113.0);
+        float loops = smoothstep(0.25, 0.95, arch * 0.45 + coarse * 0.35 + fine * 0.25);
+        // Gentle wakeward sweep: corona stretches softly toward the left (-x) tail side.
+        float sweep = 1.0 + 0.28 * smoothstep(0.25, -0.85, cos(angle));
+        glow *= mix(1.0, (0.48 + 1.32 * loops) * sweep, uFibers);
       }
 
       // Slow, cheap wobble so the halo is not a perfect surface of revolution.

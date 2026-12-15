@@ -1,6 +1,16 @@
 import { test, expect } from '@playwright/test';
 import { CINEMATIC, CAMERA, PORTRAIT_CAMERA } from '../../src/constants/animation';
-import { cinematicTimeScale, openingSegment, resolveOpeningPose, TAIL_EMERGING, TAIL_GLIMMER } from '../../src/lib/openingTimeline';
+import {
+  BRIDGE_REVEAL_FULL,
+  TAIL_EMERGING,
+  TAIL_GLIMMER,
+  TAIL_REVEAL_FULL,
+  cinematicTimeScale,
+  openingBridgeReveal,
+  openingRevealFront,
+  openingSegment,
+  resolveOpeningPose,
+} from '../../src/lib/openingTimeline';
 
 // Opening timeline (#28, ticket 03): the full cinematic as a pure function of time.
 // The three beats are 起 hold (CLOSE) → 中 pull-back with the river pass (MID bow)
@@ -266,6 +276,29 @@ test.describe('opening segments (caption ↔ phase)', () => {
         expect(fromMark.phase).toBe(live.phase);
       }
     }
+  });
+});
+
+test.describe('wavefront river reveal & L1 bridge ignition', () => {
+  test('the river wavefront surges monotonically from root to far end across the pull-back', () => {
+    expect(openingRevealFront(0, false)).toBe(0);
+    expect(openingRevealFront(CINEMATIC.TAIL_FORMING_START, false)).toBe(0);
+    let prev = 0;
+    for (let t = CINEMATIC.TAIL_FORMING_START + 0.5; t <= CINEMATIC.TAIL_FULL; t += 0.5) {
+      const front = openingRevealFront(t, false);
+      expect(front).toBeGreaterThanOrEqual(prev);
+      prev = front;
+    }
+    expect(openingRevealFront(CINEMATIC.TAIL_FULL, false)).toBe(TAIL_REVEAL_FULL);
+    expect(openingRevealFront(1, true)).toBe(TAIL_REVEAL_FULL);
+  });
+
+  test('the L1 bridge ignites during the hold beat before pull-back begins', () => {
+    expect(openingBridgeReveal(1, false)).toBe(0);
+    expect(openingBridgeReveal(2.7, false)).toBeGreaterThan(0);
+    expect(openingBridgeReveal(2.7, false)).toBeLessThan(BRIDGE_REVEAL_FULL);
+    expect(openingBridgeReveal(CINEMATIC.PULL_BACK_START, false)).toBe(BRIDGE_REVEAL_FULL);
+    expect(openingBridgeReveal(0, true)).toBe(BRIDGE_REVEAL_FULL);
   });
 });
 

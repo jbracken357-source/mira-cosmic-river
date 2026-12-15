@@ -106,6 +106,7 @@ export default function MiraB({ position, radius, segments = 64, positionsRef }:
   const coronaRef = useRef<THREE.ShaderMaterial>(null);
   const materialRef = useRef<THREE.ShaderMaterial>(null);
   const diskMaterialRef = useRef<THREE.ShaderMaterial>(null);
+  const outerVortexRef = useRef<THREE.ShaderMaterial>(null);
   const timeRef = useRef(0);
   // When the companion density bound. The frame loop ramps uSurfaceReady from the
   // stamp. Null keeps the procedural photosphere, and this map never joins the
@@ -156,6 +157,13 @@ export default function MiraB({ position, radius, segments = 64, positionsRef }:
   }, []);
 
   const diskRadius = radius * DISK_GEOMETRY.scale;
+  const outerVortexUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uImpactAngle: { value: 0 },
+    }),
+    [],
+  );
 
   useFrame((_, delta) => {
     timeRef.current = advanceTime(timeRef.current, delta, { reduceMotion });
@@ -181,14 +189,17 @@ export default function MiraB({ position, radius, segments = 64, positionsRef }:
     if (diskMaterialRef.current) {
       diskMaterialRef.current.uniforms.uTime.value = time;
 
-      // Aim the hot spot at Mira A. The stream arrives from that direction; the pure
-      // seam (lib/binaryLighting) projects the live A-ward vector — orbit and shared
-      // journey included — into the disk's tilted plane, so the landing region rides
-      // the pair at every phase (#91).
       const live = positionsRef?.current;
       if (live) {
-        diskMaterialRef.current.uniforms.uImpactAngle.value = impactAngleFor(live.primary, live.companion);
+        const impact = impactAngleFor(live.primary, live.companion);
+        diskMaterialRef.current.uniforms.uImpactAngle.value = impact;
+        if (outerVortexRef.current) {
+          outerVortexRef.current.uniforms.uImpactAngle.value = impact;
+        }
       }
+    }
+    if (outerVortexRef.current) {
+      outerVortexRef.current.uniforms.uTime.value = time;
     }
 
     // Subtle rotation
@@ -225,14 +236,6 @@ export default function MiraB({ position, radius, segments = 64, positionsRef }:
 
       <CompanionBeacon radius={radius} />
 
-      {/* Point light - white dwarfs are bright but small */}
-      <pointLight
-        color={color}
-        intensity={30}
-        distance={12}
-        decay={2}
-      />
-
       {/* Accretion disk: a unit sphere flattened into the disk's shape, so the shader can work
           in normalised radius and the mesh scale is the disk's outer radius and half-thickness. */}
       <mesh rotation-x={DISK_GEOMETRY.tilt} scale={[diskRadius, diskRadius * DISK_GEOMETRY.thickness, diskRadius]}>
@@ -242,6 +245,65 @@ export default function MiraB({ position, radius, segments = 64, positionsRef }:
           vertexShader={AccretionDisk_Shader.vertexShader}
           fragmentShader={AccretionDisk_Shader.fragmentShader}
           uniforms={makeDiskUniforms()}
+          transparent
+          side={THREE.DoubleSide}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+      {/* Outer silky sapphire accretion nebula plane wrapping Mira B (zero sphere moire) */}
+      <mesh rotation-x={-Math.PI / 2 + DISK_GEOMETRY.tilt} scale={[diskRadius * 1.65, diskRadius * 1.65, 1]}>
+        <planeGeometry args={[2, 2]} />
+        <shaderMaterial
+          ref={outerVortexRef}
+          uniforms={outerVortexUniforms}
+          vertexShader={`
+            varying vec2 vPlane;
+            void main() {
+              vPlane = position.xy;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `}
+          fragmentShader={`
+            uniform float uTime;
+            uniform float uImpactAngle;
+            varying vec2 vPlane;
+            float hash21(vec2 p) {
+              p = fract(p * vec2(127.1, 311.7));
+              p += dot(p, p + 34.5);
+              return fract(p.x * p.y);
+            }
+            float vn(vec2 p) {
+              vec2 i = floor(p);
+              vec2 f = fract(p);
+              vec2 u = f * f * (3.0 - 2.0 * f);
+              return mix(
+                mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+                mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+                u.y
+              );
+            }
+            void main() {
+              float r = length(vPlane);
+              if (r > 1.0) discard;
+              float ang = atan(-vPlane.y, vPlane.x);
+              float logR = log(max(r, 0.05));
+              float sp = ang - logR * 3.1 - uTime * 0.30;
+              vec2 sc = vec2(cos(sp), sin(sp)) * (1.8 + r * 3.2);
+              float warp = vn(sc * 1.15 + vec2(uTime * 0.08, -uTime * 0.06)) - 0.5;
+              float n1 = 1.0 - abs(vn(sc + warp * 1.35) * 2.0 - 1.0);
+              float n2 = 1.0 - abs(vn(sc * 2.15 - warp * 1.1 + 5.3) * 2.0 - 1.0);
+              float fil = pow(clamp(n1 * 0.62 + n2 * 0.42, 0.0, 1.0), 2.1);
+              float cloud = vn(sc * 0.9 + vec2(2.1, -3.4));
+              float arms = 0.5 + 0.5 * cos(ang * 2.0 - logR * 4.2 - uTime * 0.44 + warp * 2.6);
+              float radial = smoothstep(0.18, 0.46, r) * (1.0 - smoothstep(0.55, 1.0, r));
+              float faceA = smoothstep(-0.2, 0.9, cos(ang - uImpactAngle));
+              vec3 col = mix(vec3(0.24, 0.42, 1.05), vec3(0.80, 0.92, 1.22), arms * 0.68 + fil * 0.4);
+              col = mix(col, vec3(1.15, 0.58, 0.22), faceA * 0.42 * smoothstep(0.25, 0.82, r));
+              float a = radial * (fil * 0.72 + cloud * 0.28) * (0.35 + 0.65 * arms) * 0.62;
+              gl_FragColor = vec4(col * 1.22, clamp(a, 0.0, 0.85));
+            }
+          `}
           transparent
           side={THREE.DoubleSide}
           depthWrite={false}
