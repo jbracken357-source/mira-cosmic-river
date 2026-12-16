@@ -21,6 +21,7 @@ import TonightSave from './TonightSave';
 // without a finger already down.
 const REPLAY_MISTAP_GUARD_MS = 500;
 let leftOpeningAt = 0;
+let replayGuardArmed = false;
 
 // Cinematic overlay: 15-second opening text sequence
 export default function CinematicOverlay({
@@ -45,6 +46,7 @@ export default function CinematicOverlay({
 
   const handleLookMyself = () => {
     leftOpeningAt = Date.now();
+    replayGuardArmed = true;
     useBinaryStar.getState().setIntroComplete(true);
   };
 
@@ -210,6 +212,11 @@ function persistLearnedControls(): void {
 
 // Minimal explore-mode UI
 function ExploreUI({ onSelectStar }: { onSelectStar: (star: StarName | null) => void }) {
+  useLayoutEffect(() => {
+    if (!replayGuardArmed) return;
+    replayGuardArmed = false;
+    leftOpeningAt = Date.now();
+  }, []);
   const language = useBinaryStar((state) => state.language);
   const setLanguage = useBinaryStar((state) => state.setLanguage);
   const isPlaying = useBinaryStar((state) => state.isPlaying);

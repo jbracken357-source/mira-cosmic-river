@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import type { Locator, Page } from '@playwright/test';
+import type { CDPSession, Locator, Page } from '@playwright/test';
 import { MID_DECLINE_EPOCH } from './helpers';
 
 // #109: 触屏误触保护与「只给能悬停的设备」的悬停样式. On a touch device 「我自己看」
@@ -39,6 +39,17 @@ async function gotoExplore(page: Page) {
   await expect(page.getByTestId('explore-ui')).toBeVisible({ timeout: 15000 });
 }
 
+async function dispatchTouchTap(cdp: CDPSession, x: number, y: number) {
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x, y }],
+  });
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd',
+    touchPoints: [],
+  });
+}
+
 // The whisper voice a viewer can measure: text colour and underline colour as
 // alphas. At rest the underline is transparent (alpha 0); hover lifts both.
 async function readVoice(locator: Locator): Promise<{ colorAlpha: number; underlineAlpha: number }> {
@@ -62,30 +73,77 @@ test.describe('touch mistap (#109)', () => {
     const lookMyself = page.getByTestId('look-myself');
     const lookBox = await lookMyself.boundingBox();
     expect(lookBox, 'look-myself has a box').toBeTruthy();
-    await page.touchscreen.tap(lookBox!.x + lookBox!.width / 2, lookBox!.y + lookBox!.height / 2);
-    await expect(page.getByTestId('explore-ui')).toBeVisible({ timeout: 15000 });
+
+    const cdp = await page.context().newCDPSession(page);
+    let replayBox: { x: number; y: number; width: number; height: number };
+    try {
+      const waitForReplayBox = page.evaluate(() => {
+        (window as unknown as { __replayTapClicks?: number }).__replayTapClicks = 0;
+        return new Promise<{ x: number; y: number; width: number; height: number }>((resolve) => {
+          const find = () => {
+            const el = document.querySelector<HTMLElement>('[data-testid="replay-opening"]');
+            if (!el) return null;
+            const rect = el.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 ? { el, rect } : null;
+          };
+          const finish = (match: { el: HTMLElement; rect: DOMRect }) => {
+            match.el.addEventListener('click', () => {
+              const win = window as unknown as { __replayTapClicks?: number };
+              win.__replayTapClicks = (win.__replayTapClicks ?? 0) + 1;
+            });
+            resolve({
+              x: match.rect.x,
+              y: match.rect.y,
+              width: match.rect.width,
+              height: match.rect.height,
+            });
+          };
+          const existing = find();
+          if (existing) {
+            finish(existing);
+            return;
+          }
+          const observer = new MutationObserver(() => {
+            const match = find();
+            if (!match) return;
+            observer.disconnect();
+            finish(match);
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+        });
+      });
+
+      await dispatchTouchTap(cdp, lookBox!.x + lookBox!.width / 2, lookBox!.y + lookBox!.height / 2);
+      replayBox = await waitForReplayBox;
+
+      // The mistap itself: a press on 完整开场 in the same instant, not a wish to
+      // watch the opening again. Dispatching via CDP right on DOM mount avoids
+      // Playwright per-action IPC stalls consuming the 500ms guard window under software GL.
+      await dispatchTouchTap(cdp, replayBox.x + replayBox.width / 2, replayBox.y + replayBox.height / 2);
+    } finally {
+      await cdp.detach();
+    }
 
     // The premise (#109's review, re-expressed where the row still holds 完整开场
     // after #111): 完整开场 arrives on the corner spot 「我自己看」 just left, so a
     // finger falling again lands on it.
-    const replay = page.getByTestId('replay-opening');
-    const replayBox = await replay.boundingBox();
-    expect(replayBox, 'replay has a box').toBeTruthy();
     const overlapsX =
-      replayBox!.x < lookBox!.x + lookBox!.width && lookBox!.x < replayBox!.x + replayBox!.width;
+      replayBox.x < lookBox!.x + lookBox!.width && lookBox!.x < replayBox.x + replayBox.width;
     const overlapsY =
-      replayBox!.y < lookBox!.y + lookBox!.height && lookBox!.y < replayBox!.y + replayBox!.height;
+      replayBox.y < lookBox!.y + lookBox!.height && lookBox!.y < replayBox.y + replayBox.height;
     expect(overlapsX && overlapsY, 'replay lands on the spot look-myself left').toBe(true);
 
-    // The mistap itself: a press on 完整开场 in the same instant, not a wish to
-    // watch the opening again.
-    await page.touchscreen.tap(replayBox!.x + replayBox!.width / 2, replayBox!.y + replayBox!.height / 2);
     await page.waitForTimeout(200);
+    expect(
+      await page.evaluate(() => (window as unknown as { __replayTapClicks?: number }).__replayTapClicks ?? 0),
+      'the second touch tap landed a click on replay-opening',
+    ).toBe(1);
     await expect(page.getByTestId('cinematic-overlay')).toHaveCount(0);
     await expect(page.getByTestId('explore-ui')).toBeVisible();
 
     // The press did land on a whisper control, and on a device that cannot hover
     // the underline never appeared — computed style, not class names.
+    const replay = page.getByTestId('replay-opening');
     const voice = await readVoice(replay);
     expect(voice.underlineAlpha).toBe(0);
   });

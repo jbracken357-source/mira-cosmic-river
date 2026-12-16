@@ -14,6 +14,7 @@ interface MaterialStreamProps {
   positionsRef: OrbitPositionsRef;
   particleCount: number;
   turbulence: number;
+  ribbon?: boolean;
   bridgeRevealRef?: MutableRefObject<number>;
 }
 
@@ -143,6 +144,7 @@ export default function MaterialStream({
   positionsRef,
   particleCount,
   turbulence,
+  ribbon = true,
   bridgeRevealRef,
 }: MaterialStreamProps) {
   const pointsRef = useRef<THREE.Points>(null);
@@ -282,7 +284,7 @@ export default function MaterialStream({
 
     // Update volumetric L1 bridge ribbon along the same curve
     const rib = ribbonRef.current;
-    if (rib) {
+    if (ribbon && rib) {
       const posAttr = rib.geometry.attributes.position;
       const tanAttr = rib.geometry.attributes.aTangent;
       const uvAttr = rib.geometry.attributes.uv;
@@ -319,7 +321,7 @@ export default function MaterialStream({
 
   return (
     <group>
-      <mesh ref={ribbonRef} geometry={ribbonGeometry} material={ribbonMaterial} frustumCulled={false} raycast={() => {}} />
+      {ribbon && <mesh ref={ribbonRef} geometry={ribbonGeometry} material={ribbonMaterial} frustumCulled={false} raycast={() => {}} />}
       <points ref={pointsRef} geometry={particleGeometry} material={particleMaterial} frustumCulled={false} raycast={() => {}} />
     </group>
   );

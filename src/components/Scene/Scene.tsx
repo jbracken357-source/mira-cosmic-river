@@ -745,6 +745,7 @@ function SceneContent({
           position={[0, 0, 0]}
           radius={PHYSICS.MIRA_B.radius}
           segments={lod.sphereSegments}
+          detail={tier !== 'low'}
           positionsRef={positionsRef}
         />
       </group>
@@ -769,6 +770,7 @@ function SceneContent({
         positionsRef={positionsRef}
         particleCount={lod.streamParticles}
         turbulence={0.3}
+        ribbon={tier !== 'low'}
         bridgeRevealRef={bridgeRevealRef}
       />
 

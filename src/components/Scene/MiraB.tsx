@@ -17,6 +17,7 @@ interface MiraBProps {
   position: [number, number, number];
   radius: number;
   segments?: number;
+  detail?: boolean;
   /** Live orbital positions, so the hot spot can sit where the stream actually lands. */
   positionsRef?: MutableRefObject<OrbitPositions>;
 }
@@ -101,7 +102,7 @@ const miraBShaderMaterial = {
 // lib/binaryLighting (DISK_GEOMETRY): the mesh and the hot-spot angle math read the
 // same numbers, so the ring presented and the ring painted never drift apart (#91).
 
-export default function MiraB({ position, radius, segments = 64, positionsRef }: MiraBProps) {
+export default function MiraB({ position, radius, segments = 64, detail = true, positionsRef }: MiraBProps) {
   const meshRef = useRef<THREE.Mesh>(null);
   const coronaRef = useRef<THREE.ShaderMaterial>(null);
   const materialRef = useRef<THREE.ShaderMaterial>(null);
@@ -157,6 +158,7 @@ export default function MiraB({ position, radius, segments = 64, positionsRef }:
   }, []);
 
   const diskRadius = radius * DISK_GEOMETRY.scale;
+  const diskUniforms = useMemo(() => makeDiskUniforms(), []);
   const outerVortexUniforms = useMemo(
     () => ({
       uTime: { value: 0 },
@@ -239,12 +241,14 @@ export default function MiraB({ position, radius, segments = 64, positionsRef }:
       {/* Accretion disk: a unit sphere flattened into the disk's shape, so the shader can work
           in normalised radius and the mesh scale is the disk's outer radius and half-thickness. */}
       <mesh rotation-x={DISK_GEOMETRY.tilt} scale={[diskRadius, diskRadius * DISK_GEOMETRY.thickness, diskRadius]}>
-        <sphereGeometry args={[1, 96, 24]} />
+        <sphereGeometry args={[1, detail ? 96 : 32, detail ? 24 : 12]} />
         <shaderMaterial
+          key={detail ? 'spiral' : 'plain'}
+          defines={detail ? { DISK_SPIRAL: '' } : {}}
           ref={diskMaterialRef}
           vertexShader={AccretionDisk_Shader.vertexShader}
           fragmentShader={AccretionDisk_Shader.fragmentShader}
-          uniforms={makeDiskUniforms()}
+          uniforms={diskUniforms}
           transparent
           side={THREE.DoubleSide}
           depthWrite={false}
@@ -252,6 +256,7 @@ export default function MiraB({ position, radius, segments = 64, positionsRef }:
         />
       </mesh>
       {/* Outer silky sapphire accretion nebula plane wrapping Mira B (zero sphere moire) */}
+      {detail && (
       <mesh rotation-x={-Math.PI / 2 + DISK_GEOMETRY.tilt} scale={[diskRadius * 1.65, diskRadius * 1.65, 1]}>
         <planeGeometry args={[2, 2]} />
         <shaderMaterial
@@ -310,6 +315,7 @@ export default function MiraB({ position, radius, segments = 64, positionsRef }:
           blending={THREE.AdditiveBlending}
         />
       </mesh>
+      )}
     </group>
   );
 }

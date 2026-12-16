@@ -136,6 +136,7 @@ const fragmentShader = `
     // eddies and warm golden luminance directly along the cursor's trajectory.
     vec2 wakeDisp = vec2(0.);
     float wakeGlow = 0.;
+#ifdef VEIL_FLOW
     for (int i = 0; i < ${WAKE_TRAIL_POINTS}; i++) {
       vec3 tp = uTrail[i];
       if (tp.z > .005) {
@@ -166,6 +167,10 @@ const fragmentShader = `
     vec2 uv1 = baseUv + vec2(advectPh1 * .46, sin(baseUv.x * 11. + uTime * .16 + uLayer) * .018);
     vec2 uv2 = baseUv + vec2(advectPh2 * .46, sin(baseUv.x * 11. + uTime * .16 + uLayer + 3.14159) * .018);
     float primary = mix(texture2D(uMap, uv1).r, texture2D(uMap, uv2).r, advectBlend);
+#else
+    vec2 uv1 = baseUv + vec2(uTime * .016, 0.);
+    float primary = texture2D(uMap, uv1).r;
+#endif
 
     vec2 secondaryUv = baseUv * vec2(.73, 1.31) + vec2(uLayer * .137 + uTime * .016, uLayer * .071);
     float secondary = texture2D(uMap, secondaryUv).r;
@@ -202,12 +207,16 @@ const fragmentShader = `
     // Ordered braided double-helix harmonic lanes running the full 13-light-year length.
     float laneCenter = .5 + sin(vUv.x * 8. + uLayer * 1.7 + uTime * .1) * .12;
     float lane = exp(-pow((vUv.y - laneCenter) / .19, 2.));
+#ifdef VEIL_FLOW
     float braidA = .5 + sin(riverT * 11.5 - uTime * .28 + uLayer * .55) * .14;
     float braidB = .5 + sin(riverT * 8.2 + 2.1 - uTime * .21 - uLayer * .42) * .18;
     float harmonicSpine = max(
       exp(-pow((vUv.y - braidA) / .12, 2.)),
       exp(-pow((vUv.y - braidB) / .14, 2.)) * .78
     );
+#else
+    float harmonicSpine = lane;
+#endif
 
     float threads = 0.;
 #ifdef VEIL_FLOW
@@ -236,8 +245,12 @@ const fragmentShader = `
     float revealMask = smoothstep(riverT - .18, riverT + .03, uRevealFront);
 
     // Ordered 332-day pulsation dust-shell harmonics sweeping down the river.
+#ifdef VEIL_FLOW
     float shellWave = .5 + .5 * sin(riverT * 26. - uTime * .42 - uSkyPhase * 6.2831853);
     float shellCrest = .86 + .28 * pow(shellWave, 3.);
+#else
+    float shellCrest = 1.;
+#endif
 
     // Starlight reach from Mira A (warm amber) and Mira B (icy sapphire).
     float distA = distance(vWorldPos, uMiraAPos);
@@ -249,14 +262,17 @@ const fragmentShader = `
 
     // Rich cosmic jewel palette: deep royal sapphire shadow -> amethyst-indigo -> moonlit silver crests.
     vec3 deepSapphire = vec3(.08, .15, .48);
-    vec3 moonSilver = vec3(.62, .78, 1.12);
     vec3 color = mix(deepSapphire, uColor, smoothstep(.14, .68, density)) * level * mix(vec3(.58, .68, 1.15), vec3(1.), light);
+#ifdef VEIL_FLOW
+    vec3 moonSilver = vec3(.62, .78, 1.12);
     color = mix(color, moonSilver, pow(clamp(max(procSilk, procFine * .9), 0., 1.), 2.5) * .42 * (1. - uAccent));
 
     // Volumetric self-shadowing deepens absorbing dust lanes into obsidian indigo before gold veins.
     color *= mix(vec3(1.), vec3(.12, .16, .38), darkDust * .90);
+#endif
     color = mix(color, uColorGold, 0.5 * lightA * lightA * (uAccent * .8 + .2) * (.7 + uSkyWarmth));
 
+#ifdef VEIL_FLOW
     // Incandescent braided molten-gold & amber spine running the full length of the cosmic river
     // (saturated molten gold resists ACES desaturation into flat white).
     float silkPeak = max(smoke, procSilk * .95);
@@ -280,6 +296,10 @@ const fragmentShader = `
     // Interactive cursor trail ignites shimmering golden-pearl light along its path through the river.
     vec3 wakeCol = mix(vec3(.68, .86, 1.2), vec3(1.35, .95, .48), .55 + .45 * harmonicSpine);
     color += wakeCol * wakeGlow * (.65 + .95 * procSilk) * 1.15;
+#else
+    color = mix(color, uColorGold, uAccent * smoothstep(.6, .95, smoke) * lane * .6);
+    color = mix(color, vec3(.62, .84, 1.15), lightB * .42);
+#endif
 
     color *= 1. + ${VEIL_SPINE_GAIN.toFixed(3)} * mix(.6, 1., uAccent) * spine * uSparkle;
     color *= uSkyGain * shellCrest;
@@ -287,8 +307,10 @@ const fragmentShader = `
 
     float alpha = mix(volume * .72, filament * 1.18, uAccent);
     alpha *= mix(.88, 1.18, light);
+#ifdef VEIL_FLOW
     alpha *= 1. + .55 * rim * lane * (.35 + .65 * lightA) + .35 * pearl + .48 * goldVein + .35 * wakeGlow;
     alpha = max(alpha, darkDust * .46 * (1. - uAccent));
+#endif
     alpha *= smoothstep(${(PHYSICS.MIRA_A.radius * 1.0).toFixed(3)}, ${(PHYSICS.MIRA_A.radius * 1.62).toFixed(3)}, distA);
     alpha *= smoothstep(.14, .44, vFacing) * revealMask;
     gl_FragColor = vec4(color, clamp(alpha * edge * uOpacity * uReady, 0., 1.));
@@ -458,21 +480,23 @@ export default function RiverVeil({ opacityRef, revealRef, readyRef, length, red
       material.uniforms.uSkyPhase.value = skyPhase;
       material.uniforms.uRevealFront.value = revealRef.current;
 
-      const trailArr = material.uniforms.uTrail.value as THREE.Vector3[];
-      for (let k = 0; k < WAKE_TRAIL_POINTS; k++) {
-        trailArr[k].set(
-          pointerWake.trailX[k],
-          pointerWake.trailY[k],
-          interactive ? pointerWake.trailStrength[k] : 0,
+      if (veilFlow > 0) {
+        const trailArr = material.uniforms.uTrail.value as THREE.Vector3[];
+        for (let k = 0; k < WAKE_TRAIL_POINTS; k++) {
+          trailArr[k].set(
+            pointerWake.trailX[k],
+            pointerWake.trailY[k],
+            interactive ? pointerWake.trailStrength[k] : 0,
+          );
+        }
+        const rip = material.uniforms.uRipple.value as THREE.Vector4;
+        rip.set(
+          pointerWake.rippleX,
+          pointerWake.rippleY,
+          pointerWake.rippleAge,
+          interactive ? pointerWake.rippleStrength : 0,
         );
       }
-      const rip = material.uniforms.uRipple.value as THREE.Vector4;
-      rip.set(
-        pointerWake.rippleX,
-        pointerWake.rippleY,
-        pointerWake.rippleAge,
-        interactive ? pointerWake.rippleStrength : 0,
-      );
     }
   });
 

@@ -105,6 +105,7 @@ export const AccretionDisk_Shader = {
     float wrapAngle(float a) { return atan(sin(a), cos(a)); }
     float gaussFalloff(float x, float width) { float q = x / width; return exp(-q * q); }
 
+#ifdef DISK_SPIRAL
     float hash21(vec2 p) {
       p = fract(p * vec2(123.34, 456.21));
       p += dot(p, p + 45.32);
@@ -127,6 +128,7 @@ export const AccretionDisk_Shader = {
       float n2 = 1.0 - abs(vnoise2(p * 2.15 + vec2(4.7, 9.2)) * 2.0 - 1.0);
       return pow(clamp(n1 * 0.65 + n2 * 0.35, 0.0, 1.0), 2.2);
     }
+#endif
 
     void main() {
       float r = length(vPosition.xz);
@@ -155,6 +157,7 @@ export const AccretionDisk_Shader = {
       // reading as a perfect sticker.
       float beam = 0.7 + 0.55 * cos(angle - 0.5);
 
+#ifdef DISK_SPIRAL
       // Azimuthal structure: multi-arm domain-warped logarithmic spiral filaments so
       // Mira B's accretion nebula swirls like a luminous sapphire-violet vortex.
       float logR = log(max(r, 0.06));
@@ -164,6 +167,10 @@ export const AccretionDisk_Shader = {
       float spiralFil = spiralRidge(spCoord + warp * 1.55);
       float spiralArms = 0.5 + 0.5 * cos(angle * 2.0 - logR * 6.8 - uTime * 0.62 + warp * 3.0);
       float streak = (0.45 + 0.55 * spiralArms) * (0.65 + 1.35 * spiralFil);
+#else
+      float spiralFil = 0.25;
+      float streak = 1.0;
+#endif
 
       // Mirrors hotSpotProfile in src/lib/binaryLighting.ts: the hot spot sits where the
       // stream from Mira A lands.
