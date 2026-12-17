@@ -1,6 +1,6 @@
 # Mira：彼此牵引，共同前行
 
-2026-09-12 确认方向，2026-09-16 选定 Wayfinder C。状态：正式场景已开始按“穿行体积”调整；观看者最终美术验收待完成。未部署。接入证据见 [INTEGRATION.md](INTEGRATION.md)。
+2026-09-12 确认方向，2026-09-16 选定 Wayfinder C。状态：正式场景已开始按“穿行体积”调整；观看者最终美术验收待完成。部署状态以 README 的 Live 地址为准。接入证据见 [INTEGRATION.md](INTEGRATION.md)。
 
 ## 已确认的方向
 
