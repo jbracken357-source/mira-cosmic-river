@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:verify": "vite --port 5173 --strictPort --host 127.0.0.1",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "check": "node --experimental-strip-types scripts/inner-loop-guards.ts && npm run lint && npx tsc --noEmit -p tsconfig.tests.json && npm run build && npm run test:unit",
