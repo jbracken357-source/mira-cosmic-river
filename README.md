@@ -49,7 +49,7 @@ npm run dev        # http://localhost:5173
 
 | Command | What it does |
 |---|---|
-| `npm run check` | Lint, test typecheck, production build, and unit tests |
+| `npm run check` | Inner-loop guards, lint, test typecheck, production build, and unit tests |
 | `npm run dev` | Vite dev server |
 | `npm run build` | Typecheck (`tsc -b`) then production build |
 | `npm run lint` | ESLint |
