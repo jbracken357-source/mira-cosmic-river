@@ -39,7 +39,6 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      # The build's tsc -b covers src, vite.config.ts, and scripts/**/*.ts.
       - name: Type-check tests
         run: npx tsc --noEmit -p tsconfig.tests.json
 
