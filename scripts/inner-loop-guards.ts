@@ -8,17 +8,42 @@ const WAIT_FOR_TIMEOUT_CEILING = 42
 const printer = ts.createPrinter({ removeComments: true })
 const problems: string[] = []
 
+function isYamlComment(source: string, index: number): boolean {
+  if (source[index] !== '#') return false
+  if (index === 0) return true
+  const prev = source[index - 1]
+  return prev === ' ' || prev === '\t' || prev === '\n' || prev === '\r'
+}
+
 function stripHashComments(source: string): string {
   let out = ''
   let i = 0
   while (i < source.length) {
     const c = source[i]
-    if (c === '#') {
-      while (i < source.length && source[i] !== '\n') i += 1
+    if (isYamlComment(source, i)) {
+      i += 1
+      while (i < source.length && source[i] !== '\n' && source[i] !== '\r') i += 1
       continue
     }
-    if (c === "'" || c === '"' || c === '`') {
-      const quote = c
+    if (c === "'") {
+      out += c
+      i += 1
+      while (i < source.length) {
+        if (source[i] === "'" && source[i + 1] === "'") {
+          out += "''"
+          i += 2
+          continue
+        }
+        out += source[i]
+        if (source[i] === "'") {
+          i += 1
+          break
+        }
+        i += 1
+      }
+      continue
+    }
+    if (c === '"') {
       out += c
       i += 1
       while (i < source.length) {
@@ -32,7 +57,7 @@ function stripHashComments(source: string): string {
           continue
         }
         out += source[i]
-        if (source[i] === quote) {
+        if (source[i] === '"') {
           i += 1
           break
         }
