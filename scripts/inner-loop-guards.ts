@@ -1,8 +1,9 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const WAIT_FOR_TIMEOUT_CEILING = 42
 
 function stripComments(source: string, slashComments: boolean, hashComments: boolean): string {
   let out = ''
@@ -92,6 +93,20 @@ const workflow = readStripped('.github/workflows/ci.yml', false, true)
 if (/--workers\b/.test(workflow)) {
   problems.push(
     '.github/workflows/ci.yml contains --workers. Remove it. The e2e job already shards across runners, and workers stays 1.',
+  )
+}
+
+let waits = 0
+const e2eDir = join(root, 'tests', 'e2e')
+for (const entry of readdirSync(e2eDir, { recursive: true })) {
+  const name = entry.toString()
+  if (!name.endsWith('.ts')) continue
+  const source = stripComments(readFileSync(join(e2eDir, name), 'utf8'), true, false)
+  waits += source.split('waitForTimeout(').length - 1
+}
+if (waits > WAIT_FOR_TIMEOUT_CEILING) {
+  problems.push(
+    `tests/e2e has ${waits} waitForTimeout( calls. The ceiling is ${WAIT_FOR_TIMEOUT_CEILING}. Wait with a Playwright expect on a locator, which retries, or assert a viewer-visible fact that stays true. A fixed sleep flaked CI in 541dc3f, b01947e, and run 49492060887.`,
   )
 }
 
