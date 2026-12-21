@@ -33,10 +33,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Inner-loop guards
+        run: node --experimental-strip-types scripts/inner-loop-guards.ts
+
       - name: Lint
         run: npm run lint
 
-      # The build's tsc -b covers src and vite.config.ts only.
       - name: Type-check tests
         run: npx tsc --noEmit -p tsconfig.tests.json
 
