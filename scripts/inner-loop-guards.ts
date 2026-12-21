@@ -1,31 +1,19 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const WAIT_FOR_TIMEOUT_CEILING = 42
+const printer = ts.createPrinter({ removeComments: true })
+const problems: string[] = []
 
-function stripComments(source: string, slashComments: boolean, hashComments: boolean): string {
+function stripHashComments(source: string): string {
   let out = ''
   let i = 0
   while (i < source.length) {
     const c = source[i]
-    const d = source[i + 1]
-    if (slashComments && c === '/' && d === '/') {
-      i += 2
-      while (i < source.length && source[i] !== '\n') i += 1
-      continue
-    }
-    if (slashComments && c === '/' && d === '*') {
-      i += 2
-      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) {
-        if (source[i] === '\n') out += '\n'
-        i += 1
-      }
-      i += 2
-      continue
-    }
-    if (hashComments && c === '#') {
+    if (c === '#') {
       while (i < source.length && source[i] !== '\n') i += 1
       continue
     }
@@ -58,8 +46,14 @@ function stripComments(source: string, slashComments: boolean, hashComments: boo
   return out
 }
 
-function readStripped(relativePath: string, slashComments: boolean, hashComments: boolean): string {
-  return stripComments(readFileSync(join(root, relativePath), 'utf8'), slashComments, hashComments)
+function stripTypeScript(source: string, fileName: string): string {
+  const kind = fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind)
+  return printer.printFile(file)
+}
+
+function readStripped(relativePath: string): string {
+  return stripTypeScript(readFileSync(join(root, relativePath), 'utf8'), relativePath)
 }
 
 function assignments(source: string, name: string): string[] {
@@ -72,9 +66,7 @@ function assignments(source: string, name: string): string[] {
   return found
 }
 
-const problems: string[] = []
-
-const playwright = readStripped('playwright.config.ts', true, false)
+const playwright = readStripped('playwright.config.ts')
 const workers = assignments(playwright, 'workers')
 if (workers.length !== 1 || workers[0] !== '1') {
   problems.push(
@@ -89,7 +81,7 @@ if (reuse.length !== 1 || reuse[0] !== 'false') {
   )
 }
 
-const workflow = readStripped('.github/workflows/ci.yml', false, true)
+const workflow = stripHashComments(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))
 if (/--workers\b/.test(workflow)) {
   problems.push(
     '.github/workflows/ci.yml contains --workers. Remove it. The e2e job already shards across runners, and workers stays 1.',
@@ -101,8 +93,8 @@ const e2eDir = join(root, 'tests', 'e2e')
 for (const entry of readdirSync(e2eDir, { recursive: true })) {
   const name = entry.toString()
   if (!name.endsWith('.ts')) continue
-  const source = stripComments(readFileSync(join(e2eDir, name), 'utf8'), true, false)
-  waits += source.split('waitForTimeout(').length - 1
+  const source = stripTypeScript(readFileSync(join(e2eDir, name), 'utf8'), join('tests/e2e', name))
+  waits += source.match(/waitForTimeout\s*\(/g)?.length ?? 0
 }
 if (waits > WAIT_FOR_TIMEOUT_CEILING) {
   problems.push(
