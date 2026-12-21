@@ -77,29 +77,36 @@ function stripTypeScript(source: string, fileName: string): string {
   return printer.printFile(file)
 }
 
-function readStripped(relativePath: string): string {
-  return stripTypeScript(readFileSync(join(root, relativePath), 'utf8'), relativePath)
+function propertyName(node: ts.PropertyName): string | null {
+  if (ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNumericLiteral(node)) return node.text
+  if (ts.isComputedPropertyName(node) && ts.isStringLiteral(node.expression)) return node.expression.text
+  return null
 }
 
-function assignments(source: string, name: string): string[] {
+function propertyValues(source: string, fileName: string, name: string): string[] {
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const found: string[] = []
-  const pattern = new RegExp(`(?:^|[^\\w$])${name}\\s*:\\s*([^\\s,;]+)`, 'g')
-  for (const match of source.matchAll(pattern)) {
-    const value = match[1]
-    if (value !== undefined) found.push(value)
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node) && propertyName(node.name) === name) {
+      found.push(node.initializer.getText(file))
+    } else if (ts.isShorthandPropertyAssignment(node) && node.name.text === name) {
+      found.push(node.name.text)
+    }
+    ts.forEachChild(node, visit)
   }
+  visit(file)
   return found
 }
 
-const playwright = readStripped('playwright.config.ts')
-const workers = assignments(playwright, 'workers')
+const playwright = readFileSync(join(root, 'playwright.config.ts'), 'utf8')
+const workers = propertyValues(playwright, 'playwright.config.ts', 'workers')
 if (workers.length !== 1 || workers[0] !== '1') {
   problems.push(
     `playwright.config.ts sets workers to ${workers.join(', ') || 'nothing'}. Keep a single workers: 1. CI shards across runners. Do not pass --workers on the command line either; this script cannot see a one-off local override.`,
   )
 }
 
-const reuse = assignments(playwright, 'reuseExistingServer')
+const reuse = propertyValues(playwright, 'playwright.config.ts', 'reuseExistingServer')
 if (reuse.length !== 1 || reuse[0] !== 'false') {
   problems.push(
     `playwright.config.ts sets reuseExistingServer to ${reuse.join(', ') || 'nothing'}. Keep a single reuseExistingServer: false. A reused dev server on port 5175 serves another run's code (38d64cf).`,
