@@ -14,6 +14,22 @@ import { WAKE_TRAIL_POINTS, pointerWake, resetPointerWake } from '../../lib/poin
 const RIBBON_POINTS = 32;
 const SPARK_COUNT = 160;
 
+function createSparksState() {
+  const st = {
+    cursor: 0,
+    pos: new Float32Array(SPARK_COUNT * 3),
+    vel: new Float32Array(SPARK_COUNT * 3),
+    life: new Float32Array(SPARK_COUNT),
+    size: new Float32Array(SPARK_COUNT),
+    seed: new Float32Array(SPARK_COUNT),
+  };
+  for (let i = 0; i < SPARK_COUNT; i++) {
+    st.seed[i] = ((i * 2654435761) >>> 0) / 4294967296;
+    st.size[i] = 0.45 + 0.95 * st.seed[i];
+  }
+  return st;
+}
+
 const ribbonVertexShader = `
   attribute vec3 aTangent;
   attribute float aSide;
@@ -152,14 +168,16 @@ export default function PointerWake() {
     Array.from({ length: RIBBON_POINTS }, () => ({ pos: new THREE.Vector3(), life: 0 })),
   );
   // Shedding stardust sparks ring buffer (zero per-frame allocations).
-  const sparksStateRef = useRef({
-    cursor: 0,
-    pos: new Float32Array(SPARK_COUNT * 3),
-    vel: new Float32Array(SPARK_COUNT * 3),
-    life: new Float32Array(SPARK_COUNT),
-    size: new Float32Array(SPARK_COUNT),
-    seed: new Float32Array(SPARK_COUNT),
-  });
+  const sparkBundle = useMemo(() => {
+    const st = createSparksState();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(st.pos, 3));
+    geo.setAttribute('aLife', new THREE.BufferAttribute(st.life, 1));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(st.size, 1));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(st.seed, 1));
+    return { st, geo };
+  }, []);
+  const sparkStateRef = useRef(sparkBundle.st);
   const rippleWorldPosRef = useRef(new THREE.Vector3());
   const clockRef = useRef(0);
   const lastSampleAtRef = useRef(0);
@@ -170,15 +188,6 @@ export default function PointerWake() {
   const planePointRef = useRef(new THREE.Vector3(-2, 0.5, 3));
   const hitPosRef = useRef(new THREE.Vector3());
   const downPosRef = useRef<{ x: number; y: number } | null>(null);
-
-  // Initialize deterministic per-spark seeds once.
-  useMemo(() => {
-    const st = sparksStateRef.current;
-    for (let i = 0; i < SPARK_COUNT; i++) {
-      st.seed[i] = ((i * 2654435761) >>> 0) / 4294967296;
-      st.size[i] = 0.45 + 0.95 * st.seed[i];
-    }
-  }, []);
 
   const ribbonGeometry = useMemo(() => {
     const geo = new THREE.PlaneGeometry(1, 1, RIBBON_POINTS - 1, 1);
@@ -203,15 +212,7 @@ export default function PointerWake() {
     [],
   );
 
-  const sparkGeometry = useMemo(() => {
-    const st = sparksStateRef.current;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(st.pos, 3));
-    geo.setAttribute('aLife', new THREE.BufferAttribute(st.life, 1));
-    geo.setAttribute('aSize', new THREE.BufferAttribute(st.size, 1));
-    geo.setAttribute('aSeed', new THREE.BufferAttribute(st.seed, 1));
-    return geo;
-  }, []);
+  const sparkGeometry = sparkBundle.geo;
 
   const sparkMaterial = useMemo(
     () =>
@@ -251,23 +252,23 @@ export default function PointerWake() {
   useEffect(() => () => { rippleGeometry.dispose(); }, [rippleGeometry]);
   useEffect(() => () => { rippleMaterial.dispose(); }, [rippleMaterial]);
 
-  // Project an NDC coordinate onto a plane facing the camera through the scene center.
-  const projectNdcToWorld = (nx: number, ny: number, out: THREE.Vector3): boolean => {
-    rayDirRef.current.set(nx, ny, 0.5).unproject(camera).sub(camera.position).normalize();
-    camera.getWorldDirection(planeNormRef.current);
-    const denom = rayDirRef.current.dot(planeNormRef.current);
-    if (Math.abs(denom) < 1e-4) return false;
-    const t = planePointRef.current.clone().sub(camera.position).dot(planeNormRef.current) / denom;
-    if (t <= 1) return false;
-    out.copy(camera.position).addScaledVector(rayDirRef.current, t);
-    return true;
-  };
-
   useEffect(() => {
     if (!enabled) {
       resetPointerWake();
       return;
     }
+
+    // Project an NDC coordinate onto a plane facing the camera through the scene center.
+    const projectNdcToWorld = (nx: number, ny: number, out: THREE.Vector3): boolean => {
+      rayDirRef.current.set(nx, ny, 0.5).unproject(camera).sub(camera.position).normalize();
+      camera.getWorldDirection(planeNormRef.current);
+      const denom = rayDirRef.current.dot(planeNormRef.current);
+      if (Math.abs(denom) < 1e-4) return false;
+      const t = planePointRef.current.clone().sub(camera.position).dot(planeNormRef.current) / denom;
+      if (t <= 1) return false;
+      out.copy(camera.position).addScaledVector(rayDirRef.current, t);
+      return true;
+    };
 
     const onPointerMove = (e: PointerEvent) => {
       const nx = (e.clientX / window.innerWidth) * 2 - 1;
@@ -308,7 +309,7 @@ export default function PointerWake() {
 
         // Shed shimmering golden-sapphire sparks tangentially off fast cursor sweeps.
         if (hasPrevWorldRef.current && speed > 0.08) {
-          const st = sparksStateRef.current;
+          const st = sparkStateRef.current;
           const burst = Math.min(4, Math.ceil(speed * 2.2));
           const moveDir = hitPosRef.current.clone().sub(prevWorldRef.current);
           for (let b = 0; b < burst; b++) {
@@ -368,7 +369,6 @@ export default function PointerWake() {
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, camera]);
 
   useFrame((_, delta) => {
@@ -454,7 +454,7 @@ export default function PointerWake() {
     // Update shedding stardust sparks.
     const pts = sparksRef.current;
     if (pts) {
-      const st = sparksStateRef.current;
+      const st = sparkStateRef.current;
       let anyAlive = false;
       for (let i = 0; i < SPARK_COUNT; i++) {
         if (st.life[i] <= 0) continue;
