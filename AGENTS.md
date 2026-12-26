@@ -2,7 +2,7 @@
 
 ## Proof
 
-`npm run check` exits 0. It runs `scripts/inner-loop-guards.ts`, lint, `tsc --noEmit -p tsconfig.tests.json`, the production build, and the unit tests.
+`npm run validate` exits 0. It runs `scripts/inner-loop-guards.ts`, lint, `tsc --noEmit -p tsconfig.tests.json`, the production build, the unit tests, and knip.
 
 Scene or UI work also runs the Playwright spec that covers it: `npx playwright test --project=chromium <spec>`. Reason: `npm run check` does not launch Chromium, and shader work went red on the software-GL suite twice (`541dc3f`, `85a34d8`) while the unit tests stayed green.
 

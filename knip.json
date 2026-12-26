@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6.58.0/schema.json",
+  "entry": [
+    "experiments/*.{js,mjs,ts}",
+    "scripts/verify-direct-entry.ts",
+    "tests/e2e/react-three-fiber-roots.d.ts"
+  ],
+  "ignore": ["docs/archive/**"],
+  "ignoreBinaries": ["ffmpeg"],
+  "rules": {
+    "exports": "off",
+    "types": "off"
+  }
+}
