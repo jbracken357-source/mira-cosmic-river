@@ -50,6 +50,8 @@ npm run dev        # http://localhost:5173
 | Command | What it does |
 |---|---|
 | `npm run check` | Inner-loop guards, lint, test typecheck, production build, and unit tests |
+| `npm run knip` | Unused files and dependency checks |
+| `npm run validate` | Full local proof: check and knip |
 | `npm run dev` | Vite dev server |
 | `npm run build` | Typecheck (`tsc -b`) then production build |
 | `npm run lint` | ESLint |
